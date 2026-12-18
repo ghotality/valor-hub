@@ -44,7 +44,11 @@ header {
 .tools { justify-self: end; }
 .tools button { padding: 8px; }
 button[data-action="close"]:hover { color: #b91c1c; background-color: #fee2e2; }
-[data-mode="hub"] .tools button { display: none; }
+[data-mode="hub"] .tools button:not(#discord), [data-mode="focus"] #discord { display: none; }
+#discord { padding: 7px 12px; gap: 7px; background: #5865f2; color: #fff; border-radius: 9px; }
+#discord svg { width: 20px; height: 20px; stroke: none; fill: currentColor; }
+#discord:hover { background: #4752c4; }
+#discord:focus-visible { outline-color: #111318; outline-offset: 2px; }
 
 #workspace {
   align-self: center; justify-self: center; width: min(96vw, 1260px);

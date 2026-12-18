@@ -10,10 +10,16 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/ghotality/valor-hub/releases/latest/download/Valor-HUB-Windows-x64.zip"><strong>⬇️ Baixar Valor HUB para Windows (64 bits)</strong></a><br>
+  <sub>Versão portátil em ZIP · É só extrair e abrir</sub>
+</p>
+
+<p align="center">
   <a href="#como-instalar">Como instalar</a> ·
   <a href="#como-jogar">Como jogar</a> ·
   <a href="#indicadores">Indicadores</a> ·
-  <a href="#dúvidas-frequentes">Dúvidas frequentes</a>
+  <a href="#dúvidas-frequentes">Dúvidas frequentes</a> ·
+  <a href="https://discord.gg/Vjaws9aVH2">Discord</a>
 </p>
 
 [![Painel do Valor HUB com quatro contas, heróis em pixel art, níveis, poder, fase da campanha e ganhos por hora](docs/valor-hub.png)](docs/valor-hub.png)
@@ -24,14 +30,14 @@
 
 ## Como instalar
 
-Você precisa de um PC com **Windows** e acesso à internet.
+1. [**Baixe o ZIP do Valor HUB**](https://github.com/ghotality/valor-hub/releases/latest/download/Valor-HUB-Windows-x64.zip).
+2. Clique com o botão direito no arquivo baixado e escolha **Extrair tudo → Extrair**.
+3. Abra a pasta extraída, dê dois cliques em **Valor HUB.exe** e aguarde alguns segundos.
 
-1. **Instale o [Node.js LTS](https://nodejs.org/pt/download)** com as opções padrão, incluindo o npm.
-2. **Baixe o projeto.** No topo da página do repositório, clique em **Code → Download ZIP**.
-3. **Extraia o ZIP.** Clique com o botão direito no arquivo baixado e escolha **Extrair tudo**.
-4. **Abra a pasta extraída** e dê dois cliques em **`Valor HUB.bat`**.
+O HUB já vem pronto para usar. Você só precisa de **Windows 10 ou 11 (x64)** e internet para jogar.
 
-Na primeira abertura, o atalho baixa os componentes necessários. Aguarde a janela do HUB aparecer. Nas próximas vezes, basta abrir o mesmo arquivo.
+> [!TIP]
+> Quer abrir o HUB direto pela área de trabalho? Mova o **Valor HUB.exe** para lá. Depois de extrair, pode apagar o ZIP.
 
 ## Como jogar
 
@@ -43,6 +49,7 @@ O HUB abre as quatro abas ao iniciar. Cada uma tem seu próprio perfil. Na prime
 | Comparar as quatro contas | Clique em **HUB**. As páginas continuam abertas em segundo plano. |
 | Recarregar uma página | Clique na seta circular **↻** da conta desejada. |
 | Fechar uma conta | Clique no **×** da linha. Use **Reabrir conta** para voltar ao mesmo perfil. |
+| Acompanhar as novidades | Clique em **Discord** no canto superior direito do HUB para entrar na comunidade. |
 
 > [!TIP]
 > **4/4** significa que as quatro páginas carregaram. Se uma delas ainda pedir login, entre pela aba correspondente.
@@ -73,9 +80,9 @@ O painel consulta os dados disponíveis a cada dois segundos. Você pode ver em 
 ## Dúvidas frequentes
 
 <details>
-<summary><strong>O que fazer se o HUB não abrir?</strong></summary>
+<summary><strong>Baixei o ZIP e não encontrei o aplicativo. O que faço?</strong></summary>
 
-Confira se extraiu a pasta inteira e se o arquivo `Valor HUB.bat` está ao lado das pastas `app` e `icons`. Se o Windows disser que não reconhece o comando `npm`, reinstale o Node.js com o npm e abra o atalho novamente.
+Use o [link de download do Valor HUB](https://github.com/ghotality/valor-hub/releases/latest/download/Valor-HUB-Windows-x64.zip) e extraia o arquivo **Valor-HUB-Windows-x64.zip**. Se o Windows esconder a extensão `.exe`, procure **Valor HUB** com o ícone do escudo vermelho e o tipo **Aplicativo**.
 
 </details>
 
@@ -94,31 +101,9 @@ Os perfis ficam no diretório de dados do aplicativo no seu computador, fora da 
 </details>
 
 <details>
-<summary><strong>Como executar pelo terminal e testar?</strong></summary>
+<summary><strong>Como atualizo o HUB?</strong></summary>
 
-Abra o terminal na pasta `app` e execute um comando por vez.
-
-**Instalar as dependências**
-
-```sh
-npm ci
-```
-
-**Abrir o HUB**
-
-```sh
-npm start
-```
-
-Use `npm start -- --start-inactive` para abrir a janela sem tirar o foco do aplicativo atual.
-
-**Testar o painel com quatro perfis fictícios**
-
-```sh
-npm test
-```
-
-O teste verifica o isolamento das sessões, os controles e o layout sem acessar o jogo. Para gerar capturas com os dados de teste, execute `node tests/manual-desktop.cjs --preview` na raiz do projeto. O terminal informa onde as imagens foram salvas.
+Feche o HUB, baixe a versão mais recente e extraia o ZIP. Substitua o **Valor HUB.exe** antigo pelo novo. No mesmo usuário do Windows, o HUB volta a usar os quatro perfis salvos. Se o jogo expirar uma sessão, entre novamente naquela conta.
 
 </details>
 

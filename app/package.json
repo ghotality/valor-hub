@@ -7,9 +7,49 @@
   "main": "manual.js",
   "scripts": {
     "start": "electron .",
-    "test": "node ../tests/manual-desktop.cjs"
+    "test": "node ../tests/manual-desktop.cjs",
+    "release:win": "electron-builder --win portable --x64 --publish never && tar.exe -a -cf dist/Valor-HUB-Windows-x64.zip -C dist \"Valor HUB.exe\""
   },
-  "dependencies": {
-    "electron": "^35.0.0"
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "author": "ghotality",
+  "build": {
+    "appId": "com.ghotality.valorhub",
+    "files": [
+      "manual.js",
+      "manual.html",
+      "manual.css",
+      "manual-info.js",
+      "manual-preload.js"
+    ],
+    "extraResources": [
+      {
+        "from": "../icons",
+        "to": "icons",
+        "filter": [
+          "valor-hub-red.png",
+          "launch-party.png",
+          "zen-bg.jpg"
+        ]
+      }
+    ],
+    "win": {
+      "icon": "../icons/valor-hub-red.png",
+      "signExecutable": false
+    },
+    "portable": {
+      "artifactName": "Valor HUB.exe",
+      "useZip": true,
+      "unpackDirName": false,
+      "requestExecutionLevel": "user"
+    }
+  },
+  "overrides": {
+    "tar": "8.0.2",
+    "app-builder-lib": {
+      "semver": "7.8.6"
+    }
   }
 }

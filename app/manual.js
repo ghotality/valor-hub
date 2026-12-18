@@ -1,10 +1,11 @@
 // Desktop manual. Cada perfil tem apenas um leitor isolado dos dados do jogo.
-const { app, BrowserWindow, WebContentsView, ipcMain, screen } = require("electron");
+const { app, BrowserWindow, WebContentsView, ipcMain, screen, shell, dialog } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
 const GAME = "https://valoridle.com.br/";
+const DISCORD = "https://discord.gg/Vjaws9aVH2";
 const HOME = pathToFileURL(path.join(__dirname, "manual.html")).href;
 const HEADER_HEIGHT = 54;
 const SLOTS = [1, 2, 3, 4];
@@ -139,6 +140,15 @@ function createHub() {
   }
   ipcMain.on("hub:action", (event, action, slot) => {
     if (!fromPanel(event)) return;
+    if (action === "discord" && selection === "hub") {
+      shell.openExternal(DISCORD).catch(() => {
+        if (!win.isDestroyed()) dialog.showMessageBox(win, {
+          type: "info", message: "Não foi possível abrir o Discord.",
+          detail: "Abra este convite no navegador para entrar na comunidade do HUB.\n" + DISCORD,
+        });
+      });
+      return;
+    }
     if (action === "hub") selection = "hub";
     else if (SLOTS.includes(slot)) {
       if (action === "focus") {

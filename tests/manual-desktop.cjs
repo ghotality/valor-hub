@@ -23,7 +23,9 @@ if (!process.versions.electron) {
     fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
   }
 } else {
-  const { app, BrowserWindow, nativeImage, session } = require("electron");
+  const { app, BrowserWindow, nativeImage, session, shell } = require("electron");
+  const links = [];
+  shell.openExternal = async url => { links.push(url); };
   assert.equal(app.getPath("userData"), process.env.HUB_TEST_PROFILE);
   assert.ok(process.argv.includes("--hidden"));
   const entry = require("../app/package.json").main;
@@ -151,6 +153,11 @@ if (!process.versions.electron) {
     assert.ok(await run(`!document.querySelector('#grid,#home,#cards,#all,#fill,[data-action="all"]') &&
       !Array.from(document.querySelectorAll('button')).some(b => /abrir (as )?(todas|4 contas)/i.test(b.textContent))`));
     await wait("abertura automática das quatro contas em segundo plano", idle);
+    assert.deepEqual(links, []);
+    await click("#discord");
+    await wait("convite da comunidade", () => links.length > 0);
+    assert.deepEqual(links, ["https://discord.gg/Vjaws9aVH2"]);
+    assert.ok(idle());
     assert.deepEqual(loads, [1, 1, 1, 1]);
     const contents = slots.map(n => view(n).webContents);
     for (const n of slots) {
@@ -165,6 +172,11 @@ if (!process.versions.electron) {
     for (const [width, height] of [[850, 501], [1360, 820]]) {
       win.setContentSize(width, height);
       await wait("lista em " + width + "x" + height, () => run(`innerWidth === ${width} && innerHeight === ${height}`));
+      assert.ok(await run(`(() => {
+        const button = document.querySelector('#discord').getBoundingClientRect();
+        return button.width > 0 && button.left > document.querySelector('#tabs').getBoundingClientRect().right
+          && button.right <= innerWidth && button.bottom <= 54 && !document.querySelector('#close').offsetWidth;
+      })()`));
       await checkIndicators();
       assert.deepEqual(await activity(1), ["Campanha", "Mundo 3 Oásis Rubro · Difícil · Fase 8/10", "≈ 74.400", "≈ 45.000"]);
       assert.deepEqual((await activity(2)).slice(2), ["≈ 96.000", "≈ 90.000"]);
@@ -194,6 +206,7 @@ if (!process.versions.electron) {
       await click(row(2, "focus"));
       await mode("focus");
       await wait("foco da segunda conta", () => view(2).getVisible());
+      assert.ok(await run("!document.querySelector('#discord').offsetWidth && document.querySelector('#close').offsetWidth > 0"));
       assert.deepEqual(slots.map(n => view(n).getVisible()), [false, true, false, false]);
       assert.deepEqual(view(2).getBounds(), { x: 0, y: 54, width, height: height - 54 });
       await click("#hub");
