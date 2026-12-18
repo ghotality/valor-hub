@@ -1,0 +1,11 @@
+node_modules/
+session-backup/
+Partitions/
+backups/
+profile-directory.txt
+.env
+.env.*
+*.zip
+*.log
+.DS_Store
+Thumbs.db

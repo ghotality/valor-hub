@@ -1,0 +1,170 @@
+// Consulta a interface e o save local no contexto isolado do Electron.
+if (window.top === window && location.origin === "https://valoridle.com.br") {
+  const { ipcRenderer } = require("electron");
+  const $ = selector => document.querySelector(selector);
+  const text = element => element?.textContent.trim().slice(0, 48) || "";
+  const number = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  const fmt = value => number(value)?.toLocaleString("pt-BR");
+  const names = ["Isa", "Mirelle", "Raga", "Rey", "Aeron", "Brax", "Kael", "Thorum",
+    "Elyon", "Seraphine", "Corrupt", "Karen", "Koda", "Naja"];
+
+  // O inventário só aparece no DOM ao abrir Itens. Leia o save do próprio jogo
+  // nesta partição. Se houver mais de um candidato, não misture perfis.
+  function savedGame(nick, ids) {
+    let match;
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!/^valor-idle-save-v1(?::[^:]+)?$/.test(key)) continue;
+      let game;
+      try { game = JSON.parse(localStorage.getItem(key)); } catch { continue; }
+      if (!game?.prof?.nick || !Array.isArray(game.items) || !Array.isArray(game.party)) continue;
+      if (nick && game.prof.nick !== nick) continue;
+      if (ids.length && !ids.every(id => game.party.some(item => String(item) === id))) continue;
+      if (match) return null;
+      match = game;
+    }
+    return match;
+  }
+
+  function savedParty(game) {
+    if (!Array.isArray(game.heroes)) return [];
+    return game.party.filter(Boolean).slice(0, 5).map(id => {
+      const hero = game.heroes.find(h => h?.id === id);
+      if (!hero) return null;
+      return { name: names[hero.a] || "Herói", lv: number(hero.lv), rarity: number(hero.r), power: fmt(hero.power) };
+    }).filter(Boolean);
+  }
+
+  function hero(card) {
+    const src = card.querySelector(".pc-port img")?.src || "";
+    return {
+      name: text(card.querySelector(".pc-name")),
+      lv: text(card.querySelector(".plvn")) || card.dataset.lv,
+      power: text(card.querySelector(".ppwn")) || card.title.match(/Poder\s*:?\s*(\d[\d.,]*[A-Za-z]*)/i)?.[1],
+      rarity: card.className.match(/\br(\d)\b/)?.[1],
+      icon: src.length < 256000 && /^data:image\/(png|webp|jpeg);base64,/.test(src) ? src : "",
+    };
+  }
+
+  function kingLevel(save) {
+    const badge = text($(".top-rei .tr-port b, #hudRei .hr-tx b:not(.new)"));
+    const level = badge.match(/^(?:Nv\.?\s*)?(\d+)$/i)?.[1];
+    const rei = save?.rei;
+    return Number(level) || number(rei?.lv ?? rei?.level ?? rei?.l) || null;
+  }
+
+  // Os títulos da bandeja preservam a quantidade real mesmo quando o ícone diz 99+.
+  function trayCount(button) {
+    const n = button?.title.match(/:\s*(\d+)\s+para abrir/i)?.[1] || text(button?.querySelector("b"));
+    return /^\d+$/.test(n) ? Number(n) : null;
+  }
+
+  function hourly(amount) {
+    if (!Number.isFinite(amount) || amount < 0) return "";
+    return "≈ " + Math.round(amount).toLocaleString("pt-BR",
+      amount >= 1e9 ? { notation: "compact", maximumSignificantDigits: 3 } : {});
+  }
+
+  // O jogo arredonda EXP/min antes de exibir. O bônus ao lado
+  // do valor já foi aplicado e não deve entrar outra vez na conta.
+  function hourlyXp(rate) {
+    if (/^medindo/i.test(rate)) return "Medindo…";
+    const parts = rate.match(/^(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?\s*([a-z]*)$/i);
+    if (!parts) return "";
+    const unit = ["", "k", "m", "b", "t", "qa", "qi", "sx", "sp", "oc", "no", "dc"]
+      .indexOf(parts[3].toLowerCase());
+    if (unit < 0) return "";
+    const perMinute = Number(parts[1].replaceAll(".", "") + "." + (parts[2] || "0"));
+    return hourly(perMinute * 1000 ** unit * 60);
+  }
+
+  function savedCampaign(save) {
+    const stage = number(save?.prog?.cur);
+    if (stage == null) return null;
+    const difficulty = ["Normal", "Difícil", "Pesadelo", "Tormenta", "Inferno",
+      "Eclipse", "Abismo", "Ruína", "Caos", "Vazio"][Math.floor(stage / 200)];
+    if (!difficulty) return null;
+    const world = Math.floor(stage % 200 / 10) + 1;
+    const detail = difficulty + " · Mundo " + world + " · Fase " + (stage % 10 + 1) + "/10";
+    const record = save.rend?.[stage];
+    const history = value => Number.isFinite(record?.t) && record.t >= 30 && Number.isFinite(value)
+      ? hourly(value * 3600 / record.t) : "";
+    return { mode: "Campanha salva", detail, saved: true,
+      xpHour: history(record?.x), goldHour: history(record?.g) };
+  }
+
+  function activity(save) {
+    // O rótulo acessível da batalha acompanha a luta mesmo em outra aba do jogo.
+    const stage = ($("#hudStageWrap")?.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().slice(0, 140);
+    const mode = text($("#stageInfo .mode-tag"));
+    const mini = text($("#stageInfo .mini-stage"));
+    const rate = text($("#hudLive .xpm b"));
+    if (mode) {
+      if (/^PvP\b/i.test(mode)) return { mode };
+      const level = mini.match(/Nível\s+\d+(?:\/10)?/i)?.[0];
+      const description = stage.toLowerCase().startsWith(mode.toLowerCase() + " ") ? stage.slice(mode.length + 1) : stage;
+      const detail = description.split(/\s*·\s*/).filter(part => part && part.toLowerCase() !== mode.toLowerCase());
+      if (level) detail.push(level);
+      return { mode, detail: detail.join(" · ") };
+    }
+    if (rate || /Mundo \d+.*Fase \d+/i.test(mini)) {
+      const detail = /^Mundo \d+/i.test(stage) ? stage.replace(/^MUNDO /, "Mundo ") : mini;
+      // goldRate é a média de ouro de combate por segundo calculada pelo jogo.
+      const gold = save?.stats?.goldRate;
+      return { mode: "Campanha", detail, xpHour: hourlyXp(rate),
+        goldHour: Number.isFinite(gold) ? hourly(gold * 3600) : "" };
+    }
+    // A tela pode manter o banner de campanha mesmo sem batalha.
+    if (stage && !/^Mundo \d+/i.test(stage)) return { mode: "Batalha", detail: stage };
+    return savedCampaign(save);
+  }
+
+  function snapshot() {
+    const nick = text($("#acctChip:not([hidden]) .ac-n"));
+    const power = text($("#pbPow"));
+    const cards = [...document.querySelectorAll("#partyBar .pcard:not(.empty)")].slice(0, 5);
+    const live = Boolean(power || cards.length || (nick && text($("#wallet .gold"))));
+    const save = savedGame(nick, cards.map(card => card.dataset.pid).filter(Boolean));
+    if (!live && !save) return null;
+    const inventory = save && number(save.invCap) != null ? save.items.length + "/" + save.invCap : "";
+    if (!live) {
+      const boxes = save.chests && Object.values(save.chests);
+      return {
+        saved: true, nick: String(save.prof.nick).slice(0, 32), inventory, king: kingLevel(save),
+        gold: fmt(save.gold), frag: fmt(save.frag), dia: fmt(save.dia),
+        chests: boxes?.every(n => number(n) != null) ?
+          boxes.reduce((total, n) => total + n, save.dchests?.length || 0) : null,
+        party: savedParty(save), activity: savedCampaign(save),
+      };
+    }
+    const tray = $("#hudTray");
+    const boxes = tray && [...tray.querySelectorAll('[data-act="trayOpen"],[data-act="trayOpenD"]')].map(trayCount);
+    const common = text($(".pt-egg.comum .pt-have u")) || trayCount(tray?.querySelector(".tr-egg"));
+    const rare = text($(".pt-egg.raro .pt-have u"));
+    const incubating = document.querySelectorAll(".pt-inc:not(.empty)").length;
+    const eggs = common ?? (tray && $('.nv[data-tab="pets"]') ? 0 : null);
+    return {
+      nick, power, king: kingLevel(save), party: cards.map(hero), activity: activity(save),
+      gold: text($("#wallet .gold")), dia: text($("#wallet .dia")), frag: text($("#wallet .frag")),
+      inventory: text($('[data-act="invTab"][data-v="inv"] small')) || inventory,
+      chests: boxes && !boxes.includes(null) ? boxes.reduce((sum, n) => sum + n, 0) : null,
+      eggs: rare && eggs != null ? Number(eggs) + Number(rare) + incubating : eggs,
+      eggHint: rare ? "Comuns " + eggs + " · Raros " + rare + " · Incubando " + incubating :
+        "Ovos comuns da bandeja. Abra Pets para incluir os raros e as incubadoras.",
+    };
+  }
+
+  let previous;
+  function publish() {
+    let info;
+    try { info = snapshot(); } catch { info = null; }
+    const key = JSON.stringify(info);
+    if (key === previous) return;
+    previous = key;
+    ipcRenderer.send("hub:info", info);
+  }
+  window.addEventListener("DOMContentLoaded", () => {
+    setTimeout(publish, 100);
+    setInterval(publish, 2000);
+  }, { once: true });
+}

@@ -1,0 +1,299 @@
+// Smoke offline do Valor HUB manual. --preview salva a lista com e sem os perfis fictícios.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { setTimeout: delay } = require("node:timers/promises");
+const { isDeepStrictEqual } = require("node:util");
+
+if (!process.versions.electron) {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "vi-manual-"));
+  const flag = process.argv.indexOf("--preview");
+  const preview = flag >= 0 ? fs.mkdtempSync(path.join(os.tmpdir(), "vi-preview-")) : "";
+  try {
+    const child = require("node:child_process").spawnSync(require("../app/node_modules/electron"),
+      ["--user-data-dir=" + profile, __filename, "--hidden"], {
+        windowsHide: true, timeout: 35000, encoding: "utf8",
+        env: { ...process.env, HUB_TEST_PROFILE: profile, HUB_TEST_PREVIEW: preview },
+      });
+    assert.equal(child.status, 0, child.error?.message || child.stderr + child.stdout);
+    assert.match(child.stdout, /MANUAL_OK/);
+    console.log("Valor HUB manual OK", preview);
+  } finally {
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+  }
+} else {
+  const { app, BrowserWindow, nativeImage, session } = require("electron");
+  assert.equal(app.getPath("userData"), process.env.HUB_TEST_PROFILE);
+  assert.ok(process.argv.includes("--hidden"));
+  const entry = require("../app/package.json").main;
+  assert.equal(entry, "manual.js");
+  const slots = [1, 2, 3, 4], loads = [0, 0, 0, 0], game = "https://valoridle.com.br/";
+  const sessions = new Map();
+  const profiles = ["Lua Rubra", "Guardião", "Névoa Azul", "Flor do Vale"].map((nick, i) => ({
+    nick, members: i === 3 ? 2 : 5, power: `${34 + i * 9},2K`, gold: `${12 + i * 7},4K`, dia: String(480 + i * 67),
+    frag: `${3 + i},1K`, inventory: "2/200", chests: "105", eggs: "7",
+  }));
+  const battles = [
+    ["MUNDO 3 Oásis Rubro · Difícil · Fase 8/10", "", "1,24K"],
+    ["MUNDO 12 Vila dos Teleféricos · Pesadelo · Fase 10/10", "", "1,6K"],
+    ["MUNDO 8 Jardim de Pérolas · Tormenta · Fase 6/10", "", "2,15K"],
+    ["MUNDO 5 Cidadela de Bronze · Normal · Fase 3/10", "", "825"],
+  ];
+  function portraitFor(portraits, slot, index) {
+    return portraits[((slot - 1) * 5 + index) % portraits.length];
+  }
+  function gamePage(n, portraits) {
+    const { nick, members, power, gold, dia, frag } = profiles[n - 1];
+    const party = Array.from({ length: members }, (_, i) => i + 1);
+    const cards = party.map((pid, i) => {
+      const hero = portraitFor(portraits, n, i);
+      return `<div class="pcard r${(i + n) % 5 + 2}" data-pid="${pid}" data-lv="${34 + 4 * n - i}" title="Poder 6,2K · Vida 120">
+        <span class="pc-port"><img src="${hero.src}"></span>
+        <span class="pc-name">${hero.name}</span>${i === 1 && n === 1 ? "" : '<span class="ppwn">' + (4+n+i) + ',2K</span>'}</div>`;
+    });
+    const [stage, mode, rate] = battles[n - 1];
+    return `<!doctype html><meta charset="utf-8"><title>Perfil ${n}</title><link rel="icon" href="data:,">
+      <div id="hudStageWrap" aria-label="${stage}"></div>
+      <div id="stageInfo"><span class="mode-tag">${mode}</span></div>
+      <div id="hudLive">${rate ? '<span class="xpm">EXP/min <b>' + rate + '</b><em>+25%</em></span>' : ""}</div>
+      <div id="acctChip"><span class="ac-n">${nick}</span></div>
+      ${n === 1 ? '<div class="top-rei"><span class="tr-port"><b>41</b></span></div>' : ""}
+      ${n === 2 ? '<div id="hudRei"><span class="hr-tx"><b>Nv 27</b></span></div>' : ""}
+      <div id="wallet"><span class="cur gold">${gold}</span><span class="cur dia">${dia}</span>
+        <span class="cur frag">${frag}</span></div>
+      <b id="pbPow">${power}</b><div id="partyBar">${cards.join("")}<div class="pcard empty"></div></div>
+      <div id="hudTray"><button data-act="trayOpen" title="Baú: 103 para abrir"></button>
+        <button data-act="trayOpenD" title="Baús de masmorra: 2 para abrir"></button>
+        <button class="tr-egg" title="Ovo Comum: 7 para abrir."></button></div>
+      <script>
+        localStorage.setItem('valor-idle-save-v1:teste', JSON.stringify({
+          stats:{ goldRate: ${n * 12.5} }, rei:{lv:${n + 17}},
+          prof:{nick:${JSON.stringify(nick)}}, items:[{},{}], invCap:200, party:${JSON.stringify(party)}
+        }));
+        window.ticks = 0;
+        setInterval(() => window.ticks++, 100);
+      </script>`;
+  }
+  async function wait(label, check, timeout = 8000) {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+      if (await check()) return;
+      await delay(50);
+    }
+    assert.fail("Tempo esgotado aguardando " + label);
+  }
+
+  app.whenReady().then(async () => {
+    global.fetch = () => assert.fail("Requisição de rede no processo principal");
+    require("node:net").Server.prototype.listen = () => assert.fail("Servidor local inesperado");
+    const blockNetwork = s => s.webRequest.onBeforeRequest((req, done) =>
+      done({ cancel: /^(https?|wss?):/.test(req.url) }));
+    blockNetwork(session.defaultSession);
+    app.on("session-created", blockNetwork);
+    // A folha de personagens do próprio Hub fornece retratos para os perfis fictícios.
+    const sheet = nativeImage.createFromPath(path.join(__dirname, "../icons/launch-party.png"));
+    const portraits = ["Cavaleiro", "Feiticeira", "Arqueira", "Bárbaro"].map((name, i) => ({
+      name, src: sheet.crop({ x: [40, 580, 1120, 1650][i], y: 65, width: 480, height: 480 })
+        .resize({ width: 48, height: 48 }).toDataURL(),
+    }));
+    for (const n of slots) {
+      const s = session.fromPartition("persist:conta-" + n);
+      sessions.set(n, s);
+      s.webRequest.onBeforeRequest((req, done) => done({ cancel: req.url !== game && !req.url.startsWith("data:image/") }));
+      s.protocol.handle("https", req => {
+        if (req.url !== game || req.method !== "GET") return new Response(null, { status: 403 });
+        loads[n - 1]++;
+        return new Response(gamePage(n, portraits), {
+          headers: { "Content-Type": "text/html", "Cache-Control": "no-store" },
+        });
+      });
+    }
+    require("../app/" + entry);
+    await wait("janela do hub", () => BrowserWindow.getAllWindows().length === 1);
+    const win = BrowserWindow.getAllWindows()[0];
+    const run = js => win.webContents.executeJavaScript(js);
+    const click = selector => run(`document.querySelector('${selector}').click()`);
+    const mode = name => wait(name, () => run(`document.body?.dataset.mode === '${name}'`));
+    const view = n => win.contentView.children.find(v => v.webContents?.session === sessions.get(n));
+    const loaded = n => view(n)?.webContents.getURL() === game && !view(n).webContents.isLoading();
+    const row = (n, action) => `#workspace > section[data-slot="${n}"] [data-action="${action}"]`;
+    const idle = () => slots.every(n => loaded(n) && !view(n).getVisible());
+    const activity = n => run(`Array.from(document.querySelectorAll('#workspace > section[data-slot="${n}"] .activity :is(.mode,.stage,b)'), el => el.textContent)`);
+    const ticks = () => Promise.all(slots.map(n => view(n).webContents.executeJavaScript("window.ticks")));
+    const indicators = () => run(`Array.from(document.querySelectorAll('#workspace > section[data-slot]'), row => ({
+      nick: row.querySelector('h2').textContent.trim(),
+      members: row.querySelectorAll('.party .member').length,
+      ...Object.fromEntries(Array.from(row.querySelectorAll('[data-stat]'), e => [e.dataset.stat, e.textContent.trim()]))
+    }))`);
+    async function checkIndicators() {
+      const deadline = Date.now() + 3000;
+      let actual = await indicators();
+      while (!isDeepStrictEqual(actual, profiles) && Date.now() < deadline) {
+        await delay(50);
+        actual = await indicators();
+      }
+      assert.deepEqual(actual, profiles);
+    }
+    async function preview(name) {
+      if (!process.env.HUB_TEST_PREVIEW) return;
+      await run("Promise.all([document.fonts.ready, ...Array.from(document.images, i => i.decode())]).then(() => true)");
+      await delay(200);
+      const image = await win.webContents.capturePage();
+      assert.ok(!image.isEmpty());
+      fs.writeFileSync(path.join(process.env.HUB_TEST_PREVIEW, name), image.toPNG());
+    }
+
+    await mode("hub");
+    assert.equal(win.isVisible(), false);
+    assert.doesNotMatch(await run("document.body.textContent"), /modo manual|por herói/i);
+    assert.equal(await run("document.querySelector('#hub').textContent.trim()"), "HUB");
+    assert.ok(await run(`!document.querySelector('#grid,#home,#cards,#all,#fill,[data-action="all"]') &&
+      !Array.from(document.querySelectorAll('button')).some(b => /abrir (as )?(todas|4 contas)/i.test(b.textContent))`));
+    await wait("abertura automática das quatro contas em segundo plano", idle);
+    assert.deepEqual(loads, [1, 1, 1, 1]);
+    const contents = slots.map(n => view(n).webContents);
+    for (const n of slots) {
+      const wc = contents[n - 1];
+      assert.equal(wc.getBackgroundThrottling(), false);
+      assert.ok(await wc.executeJavaScript(`document.title === 'Perfil ${n}' &&
+        !('require' in window) && !('process' in window)`));
+      await wc.executeJavaScript(`localStorage.perfil = '${n}'`);
+    }
+    const read = n => view(n).webContents.executeJavaScript("localStorage.perfil");
+    assert.deepEqual(await Promise.all(slots.map(read)), ["1", "2", "3", "4"]);
+    for (const [width, height] of [[850, 501], [1360, 820]]) {
+      win.setContentSize(width, height);
+      await wait("lista em " + width + "x" + height, () => run(`innerWidth === ${width} && innerHeight === ${height}`));
+      await checkIndicators();
+      assert.deepEqual(await activity(1), ["Campanha", "Mundo 3 Oásis Rubro · Difícil · Fase 8/10", "≈ 74.400", "≈ 45.000"]);
+      assert.deepEqual((await activity(2)).slice(2), ["≈ 96.000", "≈ 90.000"]);
+      assert.deepEqual((await activity(3)).slice(2), ["≈ 129.000", "≈ 135.000"]);
+      assert.deepEqual((await activity(4)).slice(2), ["≈ 49.500", "≈ 180.000"]);
+      assert.deepEqual(await run("Array.from(document.querySelectorAll('.king span'), e => e.textContent)"), ["41","27","20","21"]);
+      assert.deepEqual(await run("Array.from(document.querySelectorAll('section:first-child .hero-power'), e => e.textContent)"),
+        ["5,2K","6,2K","7,2K","8,2K","9,2K"]);
+      assert.equal(await run(`document.querySelectorAll('.member .hero-power use[href="#power"]').length`), 17);
+      assert.ok(await run(`Array.from(document.querySelectorAll('.stage,.member small')).every(e => e.scrollWidth <= e.clientWidth)`));
+      await preview("hub-" + width + ".png");
+      assert.ok(await run("document.documentElement.scrollWidth <= innerWidth && document.body.scrollWidth <= innerWidth"));
+      const rows = await run(`Array.from(document.querySelectorAll('#workspace > section[data-slot]'),
+        e => ({ slot: Number(e.dataset.slot), fits: e.scrollWidth <= e.clientWidth, ...e.getBoundingClientRect().toJSON() }))`);
+      assert.deepEqual(rows.map(r => r.slot), slots);
+      for (const [i, r] of rows.entries()) {
+        assert.ok(r.fits && r.height > 0 && r.width > 0 && r.left >= 0 && r.right <= width && r.bottom <= height,
+          "Linha fora dos limites em " + width + "x" + height + " " + JSON.stringify(r));
+        assert.ok(r.top >= (i ? rows[i - 1].bottom : 54), "A lista deve ser vertical e sem sobreposição");
+      }
+      const next = loads[1] + 1;
+      await click(row(2, "reload"));
+      await wait("recarga em segundo plano", () => loads[1] === next && idle());
+      assert.deepEqual(loads, [1, next, 1, 1]);
+      const before = await ticks();
+      await wait("atividade das quatro páginas ocultas", async () => (await ticks()).every((t, i) => t > before[i]));
+      await click(row(2, "focus"));
+      await mode("focus");
+      await wait("foco da segunda conta", () => view(2).getVisible());
+      assert.deepEqual(slots.map(n => view(n).getVisible()), [false, true, false, false]);
+      assert.deepEqual(view(2).getBounds(), { x: 0, y: 54, width, height: height - 54 });
+      await click("#hub");
+      await mode("hub");
+      await wait("retorno à lista", idle);
+    }
+    await checkIndicators();
+    await contents[2].executeJavaScript("document.querySelector('#wallet .gold').textContent = '98,7K'");
+    profiles[2].gold = "98,7K";
+    await checkIndicators();
+    const displayed = await run(`Array.from(document.querySelectorAll('.party .member'), member => ({
+      name: member.querySelector('strong').textContent, src: member.querySelector('img')?.src
+    }))`);
+    const expected = profiles.flatMap((profile, i) =>
+      Array.from({ length: profile.members }, (_, j) => portraitFor(portraits, i + 1, j)));
+    assert.ok(isDeepStrictEqual(displayed, expected), "Confira nomes e bonecos da equipe no HUB");
+    await preview("hub.png");
+    await contents[2].executeJavaScript(`document.querySelector(".mode-tag").textContent = "PvP · Arena";
+      document.querySelector("#hudStageWrap").setAttribute("aria-label", "ARENA PVP · Arena")`);
+    await contents[3].executeJavaScript(`document.querySelector(".mode-tag").textContent = "Masmorra";
+      document.querySelector("#stageInfo").insertAdjacentHTML("beforeend", '<button class="mini-stage">Masmorra Nível 7</button>');
+      document.querySelector("#hudStageWrap").setAttribute("aria-label", "FORJA · Masmorra · Guardião")`);
+    await contents[1].executeJavaScript(`document.querySelector(".xpm b").textContent = "medindo"`);
+    await wait("medição inicial do XP", async () => (await activity(2))[2] === "Medindo…");
+    await wait("troca de combate", async () => (await activity(3))[0] === "PvP · Arena" && (await activity(4))[0] === "Masmorra");
+    assert.deepEqual(await activity(3), ["PvP · Arena", "", "—", "—"]);
+    assert.deepEqual(await activity(4), ["Masmorra", "FORJA · Guardião · Nível 7", "—", "—"]);
+    await contents[0].executeJavaScript(`document.body.insertAdjacentHTML("beforeend",
+      '<div class="pt-egg raro"><i class="pt-have"><u>3</u></i></div>' +
+      '<div class="pt-inc ok"></div><div class="pt-inc"></div><div class="pt-inc empty"></div>')`);
+    await contents[0].executeJavaScript(`document.querySelector(".mode-tag").textContent = "Torre do Infinito";
+      document.querySelector("#hudStageWrap").setAttribute("aria-label", "TORRE DO INFINITO Titã · Andar 14")`);
+    profiles[0].eggs = "12";
+    await checkIndicators();
+    const tower = await activity(1);
+    assert.equal(tower[0], "Torre do Infinito");
+    assert.match(tower[1], /Andar 14/);
+    assert.deepEqual(tower.slice(2), ["—", "—"]);
+    await click('#tabs [data-slot="2"]');
+    await mode("focus");
+    assert.deepEqual(loads, [1, 3, 1, 1]);
+    await click("#reload");
+    await wait("recarga da segunda conta", () => loads[1] === 4 && loaded(2) && view(2).getVisible());
+    assert.deepEqual(loads, [1, 4, 1, 1]);
+    await click("#close");
+    await wait("fechamento da segunda conta", () => contents[1].isDestroyed() && !view(2));
+    await mode("hub");
+    await click(row(2, "reopen"));
+    await wait("reabertura da segunda conta", idle);
+    assert.equal(await read(2), "2");
+    await checkIndicators();
+    view(2).webContents.emit("did-fail-load", {}, -106, "net::ERR_INTERNET_DISCONNECTED", game, true);
+    await wait("erro na segunda conta", () => run(`document.querySelector('#tabs [data-slot="2"]').dataset.state === 'error'`));
+    await wait("limpeza dos indicadores após falha", async () => {
+      const data = (await indicators())[1];
+      return data.members === 0 && Object.keys(profiles[1]).every(key => data[key] !== profiles[1][key]);
+    }, 3000);
+    await click(row(2, "reload"));
+    await wait("recuperação da segunda conta", () => loads[1] === 6 && idle() &&
+      run(`document.querySelector('#tabs [data-slot="2"]').dataset.state === 'open'`));
+    await checkIndicators();
+    for (const n of [1, 3, 4]) {
+      assert.equal(view(n).webContents, contents[n - 1]);
+      assert.equal(await read(n), String(n));
+    }
+    // Antes do login, um único save pode fornecer parte dos dados. Dois saves
+    // sem perfil ativo deixam a linha sem valores, sem inferir qual conta é a certa.
+    await contents[3].executeJavaScript(`{
+      document.body.replaceChildren();
+      const game = JSON.parse(localStorage.getItem("valor-idle-save-v1:teste"));
+      game.heroes = [{id:1,a:0,lv:5,r:1},{id:2,a:1,lv:6,r:2}];
+      game.gold = 42;
+      game.prog = {cur: 209, max: 355};
+      game.rend = {209: {t: 120, x: 2100, g: 324}};
+      game.frag = 0;
+      game.chests = {branco:5,azul:2};
+      game.dchests = [{}];
+      localStorage.setItem("valor-idle-save-v1:teste", JSON.stringify(game));
+    }`);
+    Object.assign(profiles[3], { power: "—", gold: "42", dia: "—", frag: "0", chests: "8", eggs: "—" });
+    await checkIndicators();
+    assert.match(await run("document.querySelector('#workspace section:last-child [role=status]').textContent"), /Save local/);
+    assert.deepEqual(await activity(4), ["Campanha salva", "Difícil · Mundo 1 · Fase 10/10", "≈ 63.000", "≈ 9.720"]);
+    await contents[3].executeJavaScript(`localStorage.setItem('valor-idle-save-v1:outro',
+      localStorage.getItem('valor-idle-save-v1:teste'))`);
+    Object.assign(profiles[3], { nick: "Conta #4", members: 0, gold: "—", frag: "—", inventory: "—", chests: "—" });
+    await checkIndicators();
+    assert.deepEqual(await activity(4), ["Aguardando batalha", "", "—", "—"]);
+    for (const n of slots) {
+      await click(row(n, "close"));
+      await wait("fechamento da conta " + n, () => !view(n));
+    }
+    await wait("quatro opções individuais na lista", () => run(`document.querySelectorAll(
+      '#workspace > section[data-state="closed"] [data-action="reopen"]:not([hidden])').length === 4`));
+    await mode("hub");
+    await preview("fechadas.png");
+    assert.deepEqual(loads, [1, 6, 1, 1]);
+    assert.equal(app.commandLine.hasSwitch("remote-debugging-port"), false);
+    assert.equal(win.isVisible(), false);
+    console.log("MANUAL_OK");
+    app.quit();
+  }).catch(error => { console.error(error); app.exit(1); });
+}

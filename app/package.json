@@ -1,0 +1,15 @@
+{
+  "name": "valor-hub",
+  "productName": "Valor HUB",
+  "version": "1.0.0",
+  "description": "Valor HUB — painel para quatro contas de Valor Idle",
+  "private": true,
+  "main": "manual.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node ../tests/manual-desktop.cjs"
+  },
+  "dependencies": {
+    "electron": "^35.0.0"
+  }
+}

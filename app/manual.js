@@ -1,0 +1,175 @@
+// Desktop manual. Cada perfil tem apenas um leitor isolado dos dados do jogo.
+const { app, BrowserWindow, WebContentsView, ipcMain, screen } = require("electron");
+const fs = require("node:fs");
+const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+
+const GAME = "https://valoridle.com.br/";
+const HOME = pathToFileURL(path.join(__dirname, "manual.html")).href;
+const HEADER_HEIGHT = 54;
+const SLOTS = [1, 2, 3, 4];
+// A escolha da pasta de perfis pertence ao usuário desta máquina.
+const profileFile = path.join(app.getPath("appData"), "Valor HUB", "profile-directory.txt");
+if (!app.commandLine.hasSwitch("user-data-dir") && fs.existsSync(profileFile)) {
+  const folder = fs.readFileSync(profileFile, "utf8").trim();
+  if (!/^[a-z0-9][a-z0-9_-]{0,80}$/i.test(folder)) throw Error("Nome de perfil inválido.");
+  const profile = path.join(app.getPath("appData"), folder);
+  if (fs.existsSync(path.join(profile, "Partitions"))) {
+    app.setPath("userData", profile);
+    app.setPath("sessionData", profile);
+  }
+}
+app.commandLine.appendSwitch("disable-background-timer-throttling");
+app.commandLine.appendSwitch("disable-renderer-backgrounding");
+app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
+
+function createHub() {
+  if (process.platform === "win32") app.setAppUserModelId("Valor HUB");
+  const { width, height } = screen.getPrimaryDisplay().workAreaSize;
+  const win = new BrowserWindow({
+    width: Math.min(width, 1520), height: Math.min(height, 960),
+    minWidth: 850, minHeight: 540, show: false,
+    title: "Valor HUB", icon: path.join(__dirname, "../icons/valor-hub-red.png"),
+    backgroundColor: "#c9e6ff", autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, "manual-preload.js"),
+      sandbox: true, nodeIntegration: false, contextIsolation: true,
+    },
+  });
+  win.removeMenu();
+  const panel = win.webContents;
+  panel.on("will-navigate", event => event.preventDefault());
+  panel.setWindowOpenHandler(() => ({ action: "deny" }));
+  const accounts = new Map();
+  let selection = "hub";
+
+  function layout() {
+    const [width, height] = win.getContentSize();
+    for (const [slot, { view, state }] of accounts) {
+      // As quatro páginas têm o mesmo tamanho e continuam carregadas fora da aba ativa.
+      view.setBounds({ x: 0, y: HEADER_HEIGHT, width, height: Math.max(1, height - HEADER_HEIGHT) });
+      view.setVisible(selection === slot && state === "open");
+    }
+  }
+  win.on("resize", layout);
+
+  function update() {
+    if (win.isDestroyed() || panel.isDestroyed()) return;
+    const states = SLOTS.map(slot => accounts.get(slot)?.state ?? "closed");
+    const pages = states.filter(state => state === "open").length;
+    const label = selection === "hub" ? "" : " — Conta " + selection;
+    win.setTitle("Valor HUB" + label + " · " + pages + "/4");
+    layout();
+    panel.send("hub:state", { selection, states });
+  }
+
+  function open(slot) {
+    if (accounts.has(slot)) return;
+    const webPreferences = {
+      partition: "persist:conta-" + slot, backgroundThrottling: false,
+      sandbox: true, contextIsolation: true, nodeIntegration: false,
+    };
+    const view = new WebContentsView({
+      webPreferences: { ...webPreferences, preload: path.join(__dirname, "manual-info.js") },
+    });
+    const wc = view.webContents;
+    const account = { view, state: "loading" };
+    accounts.set(slot, account);
+    view.setVisible(false);
+    view.setBackgroundColor("#0c0d25");
+    win.contentView.addChildView(view);
+    // O provedor de login usa os mesmos cookies desta conta, inclusive em pop-ups.
+    wc.setWindowOpenHandler(({ url }) => {
+      if (!url.startsWith("https://") && url !== "about:blank") return { action: "deny" };
+      return {
+        action: "allow",
+        overrideBrowserWindowOptions: {
+          parent: win, width: 540, height: 720, autoHideMenuBar: true, webPreferences,
+        },
+      };
+    });
+    wc.on("will-navigate", event => {
+      if (!event.url.startsWith("https://")) event.preventDefault();
+    });
+    // A origem da mensagem determina a conta. Nenhum dado é repassado ao jogo.
+    wc.ipc.on("hub:info", (event, info) => {
+      if (event.senderFrame !== wc.mainFrame || !wc.getURL().startsWith(GAME) ||
+          accounts.get(slot) !== account || account.state !== "open" || panel.isDestroyed()) return;
+      panel.send("hub:info", slot, info);
+    });
+    function status(state) {
+      if (accounts.get(slot) !== account || account.state === state) return;
+      account.state = state;
+      update();
+    }
+    wc.on("did-start-navigation", event => {
+      if (event.isMainFrame && !event.isSameDocument) status("loading");
+    });
+    wc.on("dom-ready", () => {
+      if (account.state !== "error") status("open");
+    });
+    wc.on("did-fail-load", (_event, code, _message, _url, mainFrame) => {
+      if (mainFrame && code !== -3) status("error");
+    });
+    wc.on("render-process-gone", () => status("error"));
+    wc.once("destroyed", () => {
+      if (accounts.get(slot) === account) close(slot);
+    });
+    load(account);
+  }
+
+  function load(account) {
+    account.state = "loading";
+    // did-fail-load trata falhas de rede. Um cancelamento pode ser um redirecionamento.
+    account.view.webContents.loadURL(GAME).catch(() => {});
+  }
+
+  function close(slot) {
+    const account = accounts.get(slot);
+    if (!account) return;
+    accounts.delete(slot);
+    if (!win.isDestroyed()) win.contentView.removeChildView(account.view);
+    if (!account.view.webContents.isDestroyed()) account.view.webContents.close();
+    if (selection === slot) selection = "hub";
+    update();
+  }
+
+  function fromPanel(event) {
+    return event.sender === panel && event.senderFrame === panel.mainFrame && panel.getURL() === HOME;
+  }
+  ipcMain.on("hub:action", (event, action, slot) => {
+    if (!fromPanel(event)) return;
+    if (action === "hub") selection = "hub";
+    else if (SLOTS.includes(slot)) {
+      if (action === "focus") {
+        open(slot);
+        selection = slot;
+      } else if (action === "reopen") {
+        open(slot);
+      } else if (action === "close") return close(slot);
+      else if (action === "reload" && accounts.has(slot)) load(accounts.get(slot));
+    }
+    update();
+  });
+
+  panel.once("did-finish-load", () => SLOTS.forEach(open));
+  panel.on("did-finish-load", update);
+  win.on("closed", () => {
+    for (const slot of accounts.keys()) close(slot);
+    app.quit();
+  });
+  app.on("second-instance", () => {
+    if (win.isMinimized()) win.restore();
+    win.show();
+  });
+  if (!process.argv.includes("--hidden")) {
+    win.once("ready-to-show", () => {
+      if (process.argv.includes("--start-inactive")) win.showInactive();
+      else win.show();
+    });
+  }
+  win.loadURL(HOME);
+}
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else app.whenReady().then(createHub);
