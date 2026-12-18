@@ -1,4 +1,4 @@
-// Desktop manual. Cada perfil tem apenas um leitor isolado dos dados do jogo.
+// Cada conta usa um perfil isolado.
 const { app, BrowserWindow, WebContentsView, ipcMain, screen, shell, dialog } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -57,11 +57,11 @@ function createHub() {
   function update() {
     if (win.isDestroyed() || panel.isDestroyed()) return;
     const states = SLOTS.map(slot => accounts.get(slot)?.state ?? "closed");
-    const pages = states.filter(state => state === "open").length;
+    const connected = SLOTS.filter(slot => accounts.get(slot)?.inGame);
     const label = selection === "hub" ? "" : " — Conta " + selection;
-    win.setTitle("Valor HUB" + label + " · " + pages + "/4");
+    win.setTitle("Valor HUB" + label + " · " + connected.length + "/4");
     layout();
-    panel.send("hub:state", { selection, states });
+    panel.send("hub:state", { selection, states, connected });
   }
 
   function open(slot) {
@@ -74,7 +74,7 @@ function createHub() {
       webPreferences: { ...webPreferences, preload: path.join(__dirname, "manual-info.js") },
     });
     const wc = view.webContents;
-    const account = { view, state: "loading" };
+    const account = { view, state: "loading", inGame: false };
     accounts.set(slot, account);
     view.setVisible(false);
     view.setBackgroundColor("#0c0d25");
@@ -92,15 +92,21 @@ function createHub() {
     wc.on("will-navigate", event => {
       if (!event.url.startsWith("https://")) event.preventDefault();
     });
-    // A origem da mensagem determina a conta. Nenhum dado é repassado ao jogo.
+    // A origem da mensagem determina a conta.
     wc.ipc.on("hub:info", (event, info) => {
       if (event.senderFrame !== wc.mainFrame || !wc.getURL().startsWith(GAME) ||
           accounts.get(slot) !== account || account.state !== "open" || panel.isDestroyed()) return;
+      const inGame = Boolean(info && !info.saved);
+      if (account.inGame !== inGame) {
+        account.inGame = inGame;
+        update();
+      }
       panel.send("hub:info", slot, info);
     });
     function status(state) {
       if (accounts.get(slot) !== account || account.state === state) return;
       account.state = state;
+      account.inGame = false;
       update();
     }
     wc.on("did-start-navigation", event => {
@@ -121,6 +127,7 @@ function createHub() {
 
   function load(account) {
     account.state = "loading";
+    account.inGame = false;
     // did-fail-load trata falhas de rede. Um cancelamento pode ser um redirecionamento.
     account.view.webContents.loadURL(GAME).catch(() => {});
   }

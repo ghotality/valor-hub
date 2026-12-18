@@ -4,7 +4,7 @@ const { ipcRenderer } = require("electron");
 window.addEventListener("DOMContentLoaded", () => {
   const $ = selector => document.querySelector(selector);
   const labels = {
-    closed: "Página fechada", loading: "Carregando…", open: "Página carregada", error: "Falha ao carregar",
+    closed: "Página fechada", loading: "Carregando…", open: "Fora do jogo", error: "Falha ao carregar",
   };
   const stats = { power: "Poder", gold: "Ouro", dia: "Diamantes", frag: "Fragmentos",
     inventory: "Inventário", chests: "Baús", eggs: "Ovos" };
@@ -16,7 +16,7 @@ window.addEventListener("DOMContentLoaded", () => {
     row.querySelector("[role=status]").textContent = !info ? labels[state] :
       "#" + slot + (info.saved ? " · Save local" : " · Em jogo");
     const activity = info?.activity;
-    row.querySelector(".activity").hidden = state !== "open";
+    row.querySelector(".activity").hidden = !info;
     row.querySelector(".king span").textContent = info?.king ?? "—";
     row.querySelector(".mode").textContent = activity?.mode || "Aguardando batalha";
     const stage = row.querySelector(".stage");
@@ -60,7 +60,7 @@ window.addEventListener("DOMContentLoaded", () => {
       member.append(title, details);
       party.append(member);
     }
-    if (!party.childElementCount && state === "open") party.textContent = "Aguardando a equipe no jogo";
+    if (!party.childElementCount && info) party.textContent = "Aguardando a equipe no jogo";
   }
   const rows = [1, 2, 3, 4].map(slot => {
     const name = "Conta " + slot;
@@ -95,25 +95,28 @@ window.addEventListener("DOMContentLoaded", () => {
   });
   ipcRenderer.on("hub:state", (_event, data) => {
     selection = data.selection;
-    const count = data.states.filter(state => state === "open").length;
+    const count = data.connected.length;
     document.body.dataset.mode = selection === "hub" ? "hub" : "focus";
     $("#hub").setAttribute("aria-pressed", selection === "hub");
     $("#count").textContent = count + " / 4";
-    $("#count").title = count === 1 ? "1 página carregada" : count + " páginas carregadas";
+    $("#count").title = count === 1 ? "1 conta em jogo" : count + " contas em jogo";
     for (const { slot, tab, row } of rows) {
       const state = data.states[slot - 1];
       const closed = state === "closed";
+      const inGame = data.connected.includes(slot);
       const changed = row.dataset.state !== state;
       tab.dataset.state = row.dataset.state = state;
+      tab.toggleAttribute("data-connected", inGame);
+      row.toggleAttribute("data-connected", inGame);
       tab.setAttribute("aria-pressed", selection === slot);
-      tab.title = "Conta " + slot + " · " + labels[state];
+      tab.title = "Conta " + slot + " · " + (inGame ? "Em jogo" : labels[state]);
       row.hidden = selection !== "hub" && selection !== slot;
       if (changed) showInfo({ row, slot }, null);
       for (const button of row.querySelectorAll("button[title]")) button.hidden = closed;
       const action = row.querySelector(".primary");
       action.dataset.action = closed ? "reopen" : state === "error" ? "reload" : "focus";
       action.querySelector("b").textContent = closed ? "Reabrir conta" :
-        state === "error" ? "Tentar novamente" : "Ver conta";
+        state === "error" ? "Tentar novamente" : state === "open" && !inGame ? "Entrar" : "Ver conta";
       action.setAttribute("aria-label", action.textContent + " " + slot);
       action.hidden = selection === slot && state !== "error";
     }

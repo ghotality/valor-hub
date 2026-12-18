@@ -33,8 +33,8 @@ header {
 #tabs button:hover { color: #fff; background: #ffffff26; }
 #tabs button[aria-pressed="true"] { color: #0f172a; background: #fff; }
 #hub { padding-inline: 18px; font-weight: 700; }
-[data-state="closed"] { --status: #94a3b8; }
-[data-state="open"] { --status: #16b564; }
+[data-state="closed"], [data-state="open"] { --status: #94a3b8; }
+[data-connected] { --status: #16b564; }
 [data-state="loading"] { --status: #e7ac22; }
 [data-state="error"] { --status: #ef4444; }
 #tabs i, [role="status"]::before {

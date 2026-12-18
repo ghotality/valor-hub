@@ -13,7 +13,7 @@ if (!process.versions.electron) {
   try {
     const child = require("node:child_process").spawnSync(require("../app/node_modules/electron"),
       ["--user-data-dir=" + profile, __filename, "--hidden"], {
-        windowsHide: true, timeout: 35000, encoding: "utf8",
+        windowsHide: true, timeout: 45000, encoding: "utf8",
         env: { ...process.env, HUB_TEST_PROFILE: profile, HUB_TEST_PREVIEW: preview },
       });
     assert.equal(child.status, 0, child.error?.message || child.stderr + child.stdout);
@@ -56,6 +56,10 @@ if (!process.versions.electron) {
     });
     const [stage, mode, rate] = battles[n - 1];
     return `<!doctype html><meta charset="utf-8"><title>Perfil ${n}</title><link rel="icon" href="data:,">
+      <div id="title" ${loads[n - 1] === 1 ? "" : "hidden"}>
+        <button data-ti="enter" disabled onclick="window.entries++">Entrar no jogo</button>
+        <form><button type="button" data-ti="google" onclick="window.entries++">Google</button></form>
+      </div>
       <div id="hudStageWrap" aria-label="${stage}"></div>
       <div id="stageInfo"><span class="mode-tag">${mode}</span></div>
       <div id="hudLive">${rate ? '<span class="xpm">EXP/min <b>' + rate + '</b><em>+25%</em></span>' : ""}</div>
@@ -73,6 +77,7 @@ if (!process.versions.electron) {
           stats:{ goldRate: ${n * 12.5} }, rei:{lv:${n + 17}},
           prof:{nick:${JSON.stringify(nick)}}, items:[{},{}], invCap:200, party:${JSON.stringify(party)}
         }));
+        window.entries = 0;
         window.ticks = 0;
         setInterval(() => window.ticks++, 100);
       </script>`;
@@ -121,6 +126,16 @@ if (!process.versions.electron) {
     const loaded = n => view(n)?.webContents.getURL() === game && !view(n).webContents.isLoading();
     const row = (n, action) => `#workspace > section[data-slot="${n}"] [data-action="${action}"]`;
     const idle = () => slots.every(n => loaded(n) && !view(n).getVisible());
+    async function checkConnected(expected) {
+      await wait("contas em jogo " + expected.length, () => run(
+        `document.querySelector('#count').textContent === '${expected.length} / 4'`));
+      assert.ok(win.getTitle().endsWith(expected.length + "/4"));
+      for (const selector of ["#tabs [data-slot]", "#workspace section"]) {
+        const online = await run(`Array.from(document.querySelectorAll('${selector}[data-connected]'),
+          el => Number(el.dataset.slot))`);
+        assert.deepEqual(online, expected);
+      }
+    }
     const activity = n => run(`Array.from(document.querySelectorAll('#workspace > section[data-slot="${n}"] .activity :is(.mode,.stage,b)'), el => el.textContent)`);
     const ticks = () => Promise.all(slots.map(n => view(n).webContents.executeJavaScript("window.ticks")));
     const indicators = () => run(`Array.from(document.querySelectorAll('#workspace > section[data-slot]'), row => ({
@@ -160,6 +175,31 @@ if (!process.versions.electron) {
     assert.ok(idle());
     assert.deepEqual(loads, [1, 1, 1, 1]);
     const contents = slots.map(n => view(n).webContents);
+    const eachPage = code => Promise.all(contents.map(wc => wc.executeJavaScript(code)));
+    await wait("perfis salvos fora do jogo", () => run(
+      `[...document.querySelectorAll('[role=status]')].every(e => e.textContent.includes("Save local"))`));
+    await checkConnected([]);
+    assert.deepEqual(await eachPage("window.entries"), [0, 0, 0, 0]);
+    await eachPage(`{
+      const enter = document.querySelector('[data-ti="enter"]');
+      enter.disabled = false;
+      if (document.title === 'Perfil 2') enter.hidden = true;
+      if (document.title === 'Perfil 3') document.querySelector('form').append(enter);
+      if (document.title === 'Perfil 4') enter.setAttribute('aria-disabled','true');
+    }`);
+    await wait("entrada da sessão liberada", () => contents[0].executeJavaScript("window.entries > 0"));
+    await delay(2150);
+    assert.deepEqual(await eachPage("window.entries"), [1, 0, 0, 0]);
+    await checkConnected([]);
+    await eachPage(`{
+      const enter = document.querySelector('[data-ti="enter"]');
+      enter.hidden = false;
+      enter.removeAttribute('aria-disabled');
+      document.querySelector('#title').append(enter);
+    }`);
+    await wait("entrada nas outras sessões", async () => (await eachPage("window.entries")).every(n => n === 1));
+    await eachPage("document.querySelector('#title').hidden = true");
+    await checkConnected(slots);
     for (const n of slots) {
       const wc = contents[n - 1];
       assert.equal(wc.getBackgroundThrottling(), false);
@@ -260,6 +300,7 @@ if (!process.versions.electron) {
     await checkIndicators();
     view(2).webContents.emit("did-fail-load", {}, -106, "net::ERR_INTERNET_DISCONNECTED", game, true);
     await wait("erro na segunda conta", () => run(`document.querySelector('#tabs [data-slot="2"]').dataset.state === 'error'`));
+    await checkConnected([1, 3, 4]);
     await wait("limpeza dos indicadores após falha", async () => {
       const data = (await indicators())[1];
       return data.members === 0 && Object.keys(profiles[1]).every(key => data[key] !== profiles[1][key]);
@@ -275,7 +316,9 @@ if (!process.versions.electron) {
     // Antes do login, um único save pode fornecer parte dos dados. Dois saves
     // sem perfil ativo deixam a linha sem valores, sem inferir qual conta é a certa.
     await contents[3].executeJavaScript(`{
-      document.body.replaceChildren();
+      const title = document.querySelector('#title');
+      title.hidden = false;
+      document.body.replaceChildren(title);
       const game = JSON.parse(localStorage.getItem("valor-idle-save-v1:teste"));
       game.heroes = [{id:1,a:0,lv:5,r:1},{id:2,a:1,lv:6,r:2}];
       game.gold = 42;
@@ -288,13 +331,17 @@ if (!process.versions.electron) {
     }`);
     Object.assign(profiles[3], { power: "—", gold: "42", dia: "—", frag: "0", chests: "8", eggs: "—" });
     await checkIndicators();
+    await checkConnected([1, 2, 3]);
+    assert.equal(await contents[3].executeJavaScript("window.entries"), 1, "Não entrar novamente após sair");
     assert.match(await run("document.querySelector('#workspace section:last-child [role=status]').textContent"), /Save local/);
     assert.deepEqual(await activity(4), ["Campanha salva", "Difícil · Mundo 1 · Fase 10/10", "≈ 63.000", "≈ 9.720"]);
     await contents[3].executeJavaScript(`localStorage.setItem('valor-idle-save-v1:outro',
       localStorage.getItem('valor-idle-save-v1:teste'))`);
     Object.assign(profiles[3], { nick: "Conta #4", members: 0, gold: "—", frag: "—", inventory: "—", chests: "—" });
     await checkIndicators();
-    assert.deepEqual(await activity(4), ["Aguardando batalha", "", "—", "—"]);
+    await checkConnected([1, 2, 3]);
+    assert.ok(await run("document.querySelector('section:last-child .activity').hidden"));
+    assert.equal(await run("document.querySelector('section:last-child [role=status]').textContent"), "Fora do jogo");
     for (const n of slots) {
       await click(row(n, "close"));
       await wait("fechamento da conta " + n, () => !view(n));
@@ -302,6 +349,7 @@ if (!process.versions.electron) {
     await wait("quatro opções individuais na lista", () => run(`document.querySelectorAll(
       '#workspace > section[data-state="closed"] [data-action="reopen"]:not([hidden])').length === 4`));
     await mode("hub");
+    await checkConnected([]);
     await preview("fechadas.png");
     assert.deepEqual(loads, [1, 6, 1, 1]);
     assert.equal(app.commandLine.hasSwitch("remote-debugging-port"), false);

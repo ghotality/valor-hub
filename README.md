@@ -41,7 +41,7 @@ O HUB já vem pronto para usar. Você só precisa de **Windows 10 ou 11 (x64)** 
 
 ## Como jogar
 
-O HUB abre as quatro abas ao iniciar. Cada uma tem seu próprio perfil. Na primeira vez, selecione **Conta 1**, entre no jogo e repita o processo nas outras abas que quiser usar.
+O HUB abre as quatro abas ao iniciar. Na primeira vez, clique em **Entrar** e faça login nas contas que quiser usar. Nas próximas aberturas, o HUB entra sozinho quando o jogo reconhece a sessão e libera a entrada. Se a sessão expirar, faça login novamente naquela aba.
 
 | Objetivo | Controle |
 | --- | --- |
@@ -52,7 +52,7 @@ O HUB abre as quatro abas ao iniciar. Cada uma tem seu próprio perfil. Na prime
 | Acompanhar as novidades | Clique em **Discord** no canto superior direito do HUB para entrar na comunidade. |
 
 > [!TIP]
-> **4/4** significa que as quatro páginas carregaram. Se uma delas ainda pedir login, entre pela aba correspondente.
+> **4/4** significa que as quatro contas estão em jogo. O ponto verde indica uma conta em jogo. O cinza indica uma conta fora do jogo ou fechada, o amarelo indica carregamento e o vermelho sinaliza falha ao carregar.
 
 ## Indicadores
 
@@ -89,7 +89,7 @@ Use o [link de download do Valor HUB](https://github.com/ghotality/valor-hub/rel
 <details>
 <summary><strong>Por que aparece “Save local”?</strong></summary>
 
-Enquanto o jogo carrega ou aguarda o login, o HUB pode mostrar a última gravação que conseguiu identificar naquele perfil. Os valores podem estar desatualizados. Abra a aba da conta para conferir o estado atual no jogo.
+Enquanto o jogo carrega ou aguarda o login, o HUB pode mostrar a última gravação que conseguiu identificar naquele perfil. Os valores podem estar desatualizados. O ponto fica cinza e a conta só entra na contagem quando o jogo mostra os dados da partida.
 
 </details>
 

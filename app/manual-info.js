@@ -119,11 +119,34 @@ if (window.top === window && location.origin === "https://valoridle.com.br") {
     return savedCampaign(save);
   }
 
+  function visible(element) {
+    return element?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+      element.getClientRects().length > 0;
+  }
+
+  // A sessão é restaurada pelo próprio jogo. Só avance pela tela inicial uma vez.
+  let entryPending = true;
+  function enterSavedSession() {
+    if (!entryPending) return;
+    if (visible($('[data-tab="jogar"]'))) {
+      entryPending = false;
+      return;
+    }
+    const enter = $('#title [data-ti="enter"]');
+    if (!visible(enter) || enter.matches(':disabled, [aria-disabled="true"]') ||
+        enter.closest("form, .ti-pop, [inert]") || visible($("#title .ti-pop"))) return;
+    entryPending = false;
+    enter.click();
+  }
+
   function snapshot() {
-    const nick = text($("#acctChip:not([hidden]) .ac-n"));
+    const onTitle = visible($("#title"));
+    const nick = onTitle ? "" : text($("#acctChip:not([hidden]) .ac-n"));
     const power = text($("#pbPow"));
-    const cards = [...document.querySelectorAll("#partyBar .pcard:not(.empty)")].slice(0, 5);
-    const live = Boolean(power || cards.length || (nick && text($("#wallet .gold"))));
+    const cards = onTitle ? [] : [...document.querySelectorAll("#partyBar .pcard:not(.empty)")].slice(0, 5);
+    const live = !onTitle && Boolean((power && visible($("#pbPow"))) || cards.some(visible) ||
+      (nick && text($("#wallet .gold")) && visible($("#wallet"))));
+    if (live) entryPending = false;
     const save = savedGame(nick, cards.map(card => card.dataset.pid).filter(Boolean));
     if (!live && !save) return null;
     const inventory = save && number(save.invCap) != null ? save.items.length + "/" + save.invCap : "";
@@ -156,6 +179,7 @@ if (window.top === window && location.origin === "https://valoridle.com.br") {
 
   let previous;
   function publish() {
+    enterSavedSession();
     let info;
     try { info = snapshot(); } catch { info = null; }
     const key = JSON.stringify(info);
