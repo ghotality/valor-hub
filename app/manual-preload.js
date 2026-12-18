@@ -83,6 +83,91 @@ window.addEventListener("DOMContentLoaded", () => {
   });
 
   let selection = "hub";
+  const dialog = $("#redeem"), input = $("#code"), submit = $("#redeem-all");
+  const replies = {
+    success: "Aceito · Confira o Correio", used: "Já resgatado", invalid: "Código inválido",
+    expired: "Código expirado", exhausted: "Limite atingido", blocked: "Aguarde para tentar de novo",
+    busy: "Feche a janela no jogo", offline: "Fora do jogo", unavailable: "Correio indisponível",
+    unknown: "Sem confirmação · Veja o Correio",
+  };
+  let redeeming = false, completed = false;
+  const codeValue = () => input.value.trim().toUpperCase();
+  function setResult(output, message, kind) {
+    output.textContent = message;
+    output.dataset.result = kind;
+  }
+  function validateCode() {
+    if (redeeming || !dialog.open) return;
+    const online = rows.some(({ row }) => row.hasAttribute("data-connected"));
+    const value = input.value.trim();
+    const invalid = /[^a-zA-Z0-9]/.test(value) || value.length > 24;
+    submit.disabled = completed || invalid || value.length < 4 || !online;
+    $("#code-error").textContent = !online ? "Entre em uma conta para resgatar." :
+      invalid ? "Digite um único código com 4 a 24 letras ou números." : "";
+  }
+  function prepareRedemption() {
+    if (redeeming || completed || !dialog.open) return;
+    validateCode();
+    const list = $("#code-results");
+    list.replaceChildren();
+    for (const entry of rows) {
+      const li = document.createElement("li");
+      li.dataset.slot = entry.slot;
+      li.innerHTML = '<i class="hero" aria-hidden="true"></i><b></b><div><span></span></div>';
+      li.querySelector("b").textContent = entry.row.querySelector("h2").textContent;
+      const online = entry.row.hasAttribute("data-connected");
+      setResult(li.querySelector("span"), online ? "Em jogo" : "Fora do jogo", online ? "ready" : "");
+      list.append(li);
+    }
+  }
+  $("#codes").addEventListener("click", () => {
+    input.value = "";
+    completed = false;
+    dialog.showModal();
+    prepareRedemption();
+  });
+  $("#dismiss").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("cancel", event => { if (redeeming) event.preventDefault(); });
+  input.addEventListener("input", () => {
+    if (!completed) return validateCode();
+    completed = false;
+    prepareRedemption();
+  });
+  // Um campo de linha única descartaria as quebras e juntaria códigos diferentes.
+  input.addEventListener("paste", event => {
+    if (/[\r\n]/.test(event.clipboardData.getData("text").trim())) {
+      event.preventDefault();
+      input.value = "";
+      completed = false;
+      prepareRedemption();
+      $("#code-error").textContent = "Cole apenas um código por vez.";
+      submit.disabled = true;
+    }
+  });
+  $("#redeem-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (redeeming || completed || !dialog.open || submit.disabled) return;
+    const code = codeValue();
+    if (!/^[A-Z0-9]{4,24}$/.test(code)) return;
+    const outputs = [...dialog.querySelectorAll('[data-result="ready"]')];
+    redeeming = input.disabled = submit.disabled = $("#dismiss").disabled = true;
+    submit.textContent = "Resgatando…";
+    try {
+      await Promise.all(outputs.map(async output => {
+        const slot = Number(output.closest("li").dataset.slot);
+        setResult(output, "Resgatando…", "pending");
+        const result = await ipcRenderer.invoke("hub:redeem", slot, code).catch(() => "unknown");
+        const message = Object.hasOwn(replies, result) ? replies[result] : replies.unknown;
+        setResult(output, message, result === "success" ? "success" : result === "used" ? "used" : "warning");
+      }));
+    } finally {
+      redeeming = input.disabled = $("#dismiss").disabled = false;
+      completed = true;
+      submit.textContent = "Resgatar";
+      input.focus();
+      input.select();
+    }
+  });
   document.addEventListener("click", event => {
     const button = event.target.closest("button[data-action]") || event.target.closest("section")?.querySelector(".primary");
     if (!button || button.hidden) return;
@@ -92,6 +177,10 @@ window.addEventListener("DOMContentLoaded", () => {
   ipcRenderer.on("hub:info", (_event, slot, info) => {
     const entry = rows[slot - 1];
     if (entry.row.dataset.state === "open") showInfo(entry, info);
+    if (dialog.open && !redeeming && !completed) {
+      const label = dialog.querySelector('[data-slot="' + slot + '"] b');
+      if (label) label.textContent = entry.row.querySelector("h2").textContent;
+    }
   });
   ipcRenderer.on("hub:state", (_event, data) => {
     selection = data.selection;
@@ -120,5 +209,6 @@ window.addEventListener("DOMContentLoaded", () => {
       action.setAttribute("aria-label", action.textContent + " " + slot);
       action.hidden = selection === slot && state !== "error";
     }
+    prepareRedemption();
   });
 });

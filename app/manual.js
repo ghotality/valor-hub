@@ -105,6 +105,7 @@ function createHub() {
     });
     function status(state) {
       if (accounts.get(slot) !== account || account.state === state) return;
+      account.finishRedemption?.("unknown");
       account.state = state;
       account.inGame = false;
       update();
@@ -126,6 +127,7 @@ function createHub() {
   }
 
   function load(account) {
+    account.finishRedemption?.("unknown");
     account.state = "loading";
     account.inGame = false;
     // did-fail-load trata falhas de rede. Um cancelamento pode ser um redirecionamento.
@@ -135,6 +137,7 @@ function createHub() {
   function close(slot) {
     const account = accounts.get(slot);
     if (!account) return;
+    account.finishRedemption?.("unknown");
     accounts.delete(slot);
     if (!win.isDestroyed()) win.contentView.removeChildView(account.view);
     if (!account.view.webContents.isDestroyed()) account.view.webContents.close();
@@ -145,6 +148,32 @@ function createHub() {
   function fromPanel(event) {
     return event.sender === panel && event.senderFrame === panel.mainFrame && panel.getURL() === HOME;
   }
+  let requestId = 0;
+  ipcMain.handle("hub:redeem", (event, slot, code) => {
+    if (!fromPanel(event) || selection !== "hub" || typeof code !== "string" ||
+        !/^[A-Z0-9]{4,24}$/.test(code)) return "invalid";
+    const account = accounts.get(slot);
+    if (!account?.inGame || account.state !== "open") return "offline";
+    const wc = account.view.webContents;
+    if (wc.isDestroyed() || !wc.getURL().startsWith(GAME)) return "offline";
+    if (account.finishRedemption) return "busy";
+    const id = ++requestId;
+    return new Promise(resolve => {
+      const timeout = setTimeout(() => finish("unknown"), 15000);
+      function finish(result) {
+        clearTimeout(timeout);
+        if (!wc.isDestroyed()) wc.ipc.removeListener("hub:redeemed", receive);
+        delete account.finishRedemption;
+        resolve(result);
+      }
+      function receive(reply, replyId, result) {
+        if (replyId === id && reply.senderFrame === wc.mainFrame && wc.getURL().startsWith(GAME)) finish(result);
+      }
+      account.finishRedemption = finish;
+      wc.ipc.on("hub:redeemed", receive);
+      try { wc.send("hub:redeem", id, code); } catch { finish("unknown"); }
+    });
+  });
   ipcMain.on("hub:action", (event, action, slot) => {
     if (!fromPanel(event)) return;
     if (action === "discord" && selection === "hub") {

@@ -47,6 +47,7 @@ O HUB abre as quatro abas ao iniciar. Na primeira vez, clique em **Entrar** e fa
 | --- | --- |
 | Jogar em uma conta | Clique na linha da conta, em **Ver conta** ou na aba correspondente. |
 | Comparar as quatro contas | Clique em **HUB**. As páginas continuam abertas em segundo plano. |
+| Resgatar um código | No **HUB**, clique no presente ao lado do Discord, digite um código e clique em **Resgatar**. Confira o resultado de cada conta em jogo e retire os prêmios no Correio. |
 | Recarregar uma página | Clique na seta circular **↻** da conta desejada. |
 | Fechar uma conta | Clique no **×** da linha. Use **Reabrir conta** para voltar ao mesmo perfil. |
 | Acompanhar as novidades | Clique em **Discord** no canto superior direito do HUB para entrar na comunidade. |

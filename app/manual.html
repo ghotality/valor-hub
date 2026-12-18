@@ -9,6 +9,9 @@
 </head>
 <body data-mode="hub">
   <svg class="symbols" aria-hidden="true">
+    <symbol id="gift" viewBox="0 0 24 24">
+      <rect x="2" y="8" width="20" height="5" rx="1.5"/><path d="M4 13v8h16v-8M12 8v13M12 8C11 1 5 1 5 5c0 3 4 3 7 3Zm0 0c1-7 7-7 7-3 0 3-4 3-7 3Z"/>
+    </symbol>
     <symbol id="crown" viewBox="0 0 24 24"><path d="m2 6 5 4 5-7 5 7 5-4-3 11H5zM5 20h14" fill="#ffca39" stroke="#925107"/><path d="m12 9 2 3-2 2-2-2z" stroke="none" fill="#bc4517"/></symbol>
     <symbol id="refresh" viewBox="0 0 24 24"><path d="M21 5v6h-6M20.6 10A9 9 0 1 0 20 16"/></symbol>
     <symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12m0-12L6 18"/></symbol>
@@ -30,6 +33,9 @@
       <button id="hub" data-action="hub">HUB</button>
     </nav>
     <div class="tools">
+      <button id="codes" aria-haspopup="dialog" aria-controls="redeem" title="Resgatar códigos" aria-label="Resgatar códigos">
+        <svg aria-hidden="true"><use href="#gift"/></svg><span>Resgatar códigos</span>
+      </button>
       <button id="discord" data-action="discord" title="Entre no nosso Discord para acompanhar as novidades do HUB" aria-label="Entre no nosso Discord para acompanhar as novidades do HUB">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path fill-rule="evenodd" d="M20.3 4.4a20 20 0 0 0-5-1.55l-.65 1.28a19 19 0 0 0-5.3 0L8.7 2.85a20 20 0 0 0-5 1.55C.53 9.1-.28 13.67.12 18.16a20 20 0 0 0 6.14 3.09l1.26-2.03a12 12 0 0 1-1.95-.94l.47-.36a14.8 14.8 0 0 0 11.92 0l.47.36c-.63.37-1.28.69-1.95.94l1.26 2.03a20 20 0 0 0 6.14-3.09c.4-4.49-.41-9.06-3.58-13.76ZM8.16 15.4a2.16 2.44 0 1 1 0-4.88 2.16 2.44 0 1 1 0 4.88Zm7.68 0a2.16 2.44 0 1 1 0-4.88 2.16 2.44 0 1 1 0 4.88Z"/>
@@ -41,6 +47,21 @@
     </div>
   </header>
   <main id="workspace" aria-label="Contas"></main>
+  <dialog id="redeem" aria-labelledby="redeem-title" aria-describedby="redeem-hint">
+    <form id="redeem-form">
+      <div class="dialog-title">
+        <svg aria-hidden="true"><use href="#gift"/></svg>
+        <h2 id="redeem-title">Resgatar códigos</h2>
+        <button type="button" id="dismiss" aria-label="Fechar"><svg><use href="#cross"/></svg></button>
+      </div>
+      <p id="redeem-hint">Os prêmios chegam no Correio de cada conta em jogo.</p>
+      <label for="code">Código</label>
+      <input id="code" type="text" autofocus spellcheck="false" autocomplete="off" placeholder="Digite ou cole um código de 4 a 24 caracteres">
+      <p id="code-error" role="alert"></p>
+      <ul id="code-results" aria-live="polite" aria-label="Resgate por conta"></ul>
+      <button type="submit" id="redeem-all" disabled>Resgatar</button>
+    </form>
+  </dialog>
   <template id="row">
     <section>
       <div class="summary">

@@ -68,6 +68,9 @@ if (!process.versions.electron) {
       ${n === 2 ? '<div id="hudRei"><span class="hr-tx"><b>Nv 27</b></span></div>' : ""}
       <div id="wallet"><span class="cur gold">${gold}</span><span class="cur dia">${dia}</span>
         <span class="cur frag">${frag}</span></div>
+      <button id="postBtn">Correio</button>
+      <div id="toasts"><div class="toast">Código aceito!</div></div>
+      <div id="modal" class="hidden" hidden><div id="modalBox"></div></div>
       <b id="pbPow">${power}</b><div id="partyBar">${cards.join("")}<div class="pcard empty"></div></div>
       <div id="hudTray"><button data-act="trayOpen" title="Baú: 103 para abrir"></button>
         <button data-act="trayOpenD" title="Baús de masmorra: 2 para abrir"></button>
@@ -78,6 +81,26 @@ if (!process.versions.electron) {
           prof:{nick:${JSON.stringify(nick)}}, items:[{},{}], invCap:200, party:${JSON.stringify(party)}
         }));
         window.entries = 0;
+        window.codes = [];
+        document.querySelector("#postBtn").onclick = () => {
+          const modal = document.querySelector("#modal"), box = document.querySelector("#modalBox");
+          modal.hidden = false;
+          modal.className = "";
+          box.className = "m-post";
+          box.innerHTML = '<input id="postCodeIn"><button data-act="postCode" disabled>Resgatar</button>' +
+            '<button data-act="closeModal">Fechar</button>';
+          box.lastChild.onclick = () => { modal.className = "hidden"; modal.hidden = true; };
+          const button = box.querySelector('[data-act="postCode"]');
+          setTimeout(() => button.disabled = false, 100);
+          button.onclick = () => {
+            window.codes.push(box.firstChild.value);
+            const toast = document.createElement("div");
+            toast.className = "toast";
+            toast.textContent = ["Código aceito! O prêmio chegou no seu Correio.", "Você já usou esse código.",
+              "Código inválido.", "Esse código já venceu."][${n - 1}];
+            setTimeout(() => document.querySelector("#toasts").append(toast), 60);
+          };
+        };
         window.ticks = 0;
         setInterval(() => window.ticks++, 100);
       </script>`;
@@ -176,9 +199,18 @@ if (!process.versions.electron) {
     assert.deepEqual(loads, [1, 1, 1, 1]);
     const contents = slots.map(n => view(n).webContents);
     const eachPage = code => Promise.all(contents.map(wc => wc.executeJavaScript(code)));
+    const fillCode = value => run(`{
+      const field = document.querySelector('#code');
+      field.value = ${JSON.stringify(value)};
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }`);
     await wait("perfis salvos fora do jogo", () => run(
       `[...document.querySelectorAll('[role=status]')].every(e => e.textContent.includes("Save local"))`));
     await checkConnected([]);
+    await click("#codes");
+    await fillCode("TESTE1");
+    assert.ok(await run("document.querySelector('#redeem-all').disabled"));
+    await click("#dismiss");
     assert.deepEqual(await eachPage("window.entries"), [0, 0, 0, 0]);
     await eachPage(`{
       const enter = document.querySelector('[data-ti="enter"]');
@@ -200,6 +232,23 @@ if (!process.versions.electron) {
     await wait("entrada nas outras sessões", async () => (await eachPage("window.entries")).every(n => n === 1));
     await eachPage("document.querySelector('#title').hidden = true");
     await checkConnected(slots);
+    await click("#codes");
+    await fillCode("CODIGO1, CODIGO2");
+    assert.ok(await run("document.querySelector('#redeem-all').disabled"));
+    assert.ok(await run(`(() => {
+      const data = new DataTransfer();
+      data.setData('text/plain', 'TESTE1\\nTESTE2');
+      return !document.querySelector('#code').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, cancelable: true }));
+    })()`));
+    assert.ok(await run("document.querySelector('#redeem-all').disabled"));
+    await fillCode(" teste1 ");
+    await run("document.querySelector('#redeem-all').click(); document.querySelector('#redeem-all').click()");
+    await wait("resultados dos resgates", () => run("!document.querySelector('#code').disabled"));
+    assert.deepEqual(await eachPage("window.codes"), slots.map(() => ["TESTE1"]));
+    assert.deepEqual(await eachPage("document.querySelector('#modal').hidden"), slots.map(() => true));
+    assert.deepEqual(await run("Array.from(document.querySelectorAll('#code-results span'), e => e.textContent)"),
+      ["Aceito · Confira o Correio", "Já resgatado", "Código inválido", "Código expirado"]);
+    await click("#dismiss");
     for (const n of slots) {
       const wc = contents[n - 1];
       assert.equal(wc.getBackgroundThrottling(), false);
@@ -228,6 +277,17 @@ if (!process.versions.electron) {
       assert.equal(await run(`document.querySelectorAll('.member .hero-power use[href="#power"]').length`), 17);
       assert.ok(await run(`Array.from(document.querySelectorAll('.stage,.member small')).every(e => e.scrollWidth <= e.clientWidth)`));
       await preview("hub-" + width + ".png");
+      await click("#codes");
+      assert.ok(await run(`(() => {
+        const codes = document.querySelector('#codes').getBoundingClientRect();
+        const dialog = document.querySelector('#redeem');
+        return dialog.open && dialog.scrollHeight <= dialog.clientHeight && codes.width > 0 &&
+          codes.left > document.querySelector('#tabs').getBoundingClientRect().right;
+      })()`));
+      await preview("codigos-" + width + ".png");
+      await fillCode("TESTE2026");
+      await preview("resgatar-" + width + ".png");
+      await click("#dismiss");
       assert.ok(await run("document.documentElement.scrollWidth <= innerWidth && document.body.scrollWidth <= innerWidth"));
       const rows = await run(`Array.from(document.querySelectorAll('#workspace > section[data-slot]'),
         e => ({ slot: Number(e.dataset.slot), fits: e.scrollWidth <= e.clientWidth, ...e.getBoundingClientRect().toJSON() }))`);
@@ -333,6 +393,16 @@ if (!process.versions.electron) {
     await checkIndicators();
     await checkConnected([1, 2, 3]);
     assert.equal(await contents[3].executeJavaScript("window.entries"), 1, "Não entrar novamente após sair");
+    await contents[0].executeJavaScript("document.querySelector('#modal').hidden=false;document.querySelector('#modal').className='';document.querySelector('#modalBox').className='outra-janela'");
+    await click("#codes");
+    await fillCode("TESTE2");
+    await click("#redeem-all");
+    await wait("resgate parcial", () => run("!document.querySelector('#code').disabled"));
+    assert.deepEqual(await run("Array.from(document.querySelectorAll('#code-results span'), e => e.textContent)"),
+      ["Feche a janela no jogo", "Já resgatado", "Código inválido", "Fora do jogo"]);
+    assert.deepEqual(await contents[0].executeJavaScript("window.codes"), ["TESTE1"]);
+    assert.deepEqual(await contents[3].executeJavaScript("window.codes"), ["TESTE1"]);
+    await click("#dismiss");
     assert.match(await run("document.querySelector('#workspace section:last-child [role=status]').textContent"), /Save local/);
     assert.deepEqual(await activity(4), ["Campanha salva", "Difícil · Mundo 1 · Fase 10/10", "≈ 63.000", "≈ 9.720"]);
     await contents[3].executeJavaScript(`localStorage.setItem('valor-idle-save-v1:outro',

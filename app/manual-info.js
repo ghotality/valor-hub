@@ -177,6 +177,79 @@ if (window.top === window && location.origin === "https://valoridle.com.br") {
     };
   }
 
+  // Só uma nova mensagem do jogo pode confirmar um resgate.
+  function redemptionResult(message) {
+    if (/^código aceito\b/i.test(message)) return "success";
+    if (/já (usou|resgatou) (esse |este |o )?código|código já (usado|resgatado)/i.test(message)) return "used";
+    if (/código inválido/i.test(message)) return "invalid";
+    if (/código (já )?(venceu|expirou|expirado)/i.test(message)) return "expired";
+    if (/código já foi usado por todo mundo/i.test(message)) return "exhausted";
+    if (/muitos códigos errados/i.test(message)) return "blocked";
+    if (/correio (liga|indisponível)/i.test(message)) return "unavailable";
+  }
+
+  function submitCode(button, toasts) {
+    return new Promise(resolve => {
+      const observer = new MutationObserver(changes => {
+        for (const change of changes) {
+          for (const node of change.addedNodes) {
+            if (!node.matches?.(".toast")) continue;
+            const result = redemptionResult(text(node));
+            if (result) return finish(result);
+          }
+        }
+      });
+      const timeout = setTimeout(() => finish("unknown"), 10000);
+      function finish(result) {
+        observer.disconnect();
+        clearTimeout(timeout);
+        resolve(result);
+      }
+      observer.observe(toasts, { childList: true });
+      button.click();
+    });
+  }
+
+  let redeeming = false;
+  async function redeem(code) {
+    if (!/^[A-Z0-9]{4,24}$/.test(code)) return "invalid";
+    const info = snapshot();
+    if (!info || info.saved) return "offline";
+    const mailbox = () => $("#modal:not(.hidden) #modalBox.m-post");
+    const open = $("#postBtn"), toasts = $("#toasts");
+    if (!toasts || !visible(open)) return "unavailable";
+    if (visible($("#modal:not(.hidden)")) && !mailbox()) return "busy";
+    const openedHere = !mailbox();
+    if (openedHere) open.click();
+    try {
+      // O Correio pode recriar o formulário enquanto carrega.
+      for (let i = 0; i < 40; i++) {
+        if (visible($("#title"))) return "offline";
+        const box = mailbox();
+        const field = box?.querySelector("#postCodeIn");
+        const button = box?.querySelector('[data-act="postCode"]');
+        if (visible(field) && visible(button) && !button.disabled && !field.disabled) {
+          if (field.value.trim()) return "busy";
+          field.value = code;
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+          return await submitCode(button, toasts);
+        }
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      return "unavailable";
+    } finally {
+      if (openedHere) mailbox()?.querySelector('[data-act="closeModal"]')?.click();
+    }
+  }
+  ipcRenderer.on("hub:redeem", async (_event, id, code) => {
+    if (redeeming) return ipcRenderer.send("hub:redeemed", id, "busy");
+    redeeming = true;
+    let result = "unknown";
+    try { result = await redeem(code); } catch { /* O jogo pode ter trocado de tela. */ }
+    finally { redeeming = false; }
+    ipcRenderer.send("hub:redeemed", id, result);
+  });
+
   let previous;
   function publish() {
     enterSavedSession();
