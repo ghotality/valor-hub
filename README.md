@@ -51,7 +51,7 @@ O HUB abre as quatro abas ao iniciar. Na primeira vez, clique em **Entrar** e fa
 | Jogar em uma conta | Clique na linha da conta, em **Ver conta** ou na aba correspondente. |
 | Comparar as quatro contas | Clique em **HUB**. As páginas continuam abertas em segundo plano. |
 | Trocar o tema | Clique na lua ou no sol ao lado do Discord. O HUB lembra sua escolha ao reabrir. |
-| Comparar fases | Em **Menu → Melhor fase de farm**, escolha a conta e compare as estimativas de **XP**, **Ouro** ou **Baús** por hora. |
+| Configurar automações | Abra **Menu → Automações**, selecione a conta e ligue **Equipe, skills e equipamentos** ou **Farm inteligente**. Você pode usar as duas juntas. |
 | Resgatar um código | Abra **Menu → Resgatar códigos**, digite um código e clique em **Resgatar**. Confira o resultado de cada conta em jogo e retire os prêmios no Correio. |
 | Atualizar o HUB | Abra **Menu → Atualizações** para ver a versão instalada, verificar se há novidades ou mudar a preferência de download. |
 | Recarregar uma página | Clique na seta circular **↻** da conta desejada. |
@@ -85,13 +85,12 @@ O painel consulta os dados disponíveis a cada dois segundos. Você pode ver em 
 </details>
 
 <details>
-<summary><strong>Como o HUB recomenda uma fase de farm?</strong></summary>
+<summary><strong>Como funcionam as automações?</strong></summary>
 
-Ao abrir **Melhor fase de farm**, o HUB simula todas as fases liberadas com a equipe de cada conta. Ele começa com cinco lutas por fase e chega a 20 na fase atual e nas melhores candidatas. Fases com pelo menos 80% de vitórias têm prioridade.
+As duas opções começam desligadas. Cada aba lembra as escolhas do perfil que está em jogo. Para parar, desligue a opção nessa mesma conta. As trocas já aplicadas continuam no jogo.
 
-As estimativas incluem o tempo das derrotas, os bônus de combate, a redução de XP em fases antigas e os intervalos entre baús. Prêmios da primeira vitória ficam de fora. Os ganhos reais podem variar. Use **Recalcular** depois de trocar de equipe ou liberar novas fases.
-
-Simular não muda a partida. Ao clicar em **Farmar na fase**, o HUB seleciona a fase no mapa e desmarca **Avançar sozinho** apenas na conta escolhida. Para retomar o avanço, marque a opção de novo no mapa.
+- **Equipe, skills e equipamentos** compara formações e pares de habilidades contra o chefe do mundo atual. O HUB distribui os itens disponíveis entre os heróis, inclusive itens de reservas, respeitando equipamentos fixados.
+- **Farm inteligente** avança na campanha. Quando a equipe trava, o HUB simula as fases anteriores, prioriza as que têm pelo menos 80% de vitórias e escolhe pelo XP por hora. O HUB acompanha a luta a cada segundo, reavalia o farm quando a equipe muda e repete a comparação a cada cinco minutos se ainda houver tempo antes da próxima tentativa. O intervalo para voltar à campanha depende do desempenho contra o chefe. Durante o farm, quando o tempo do baú de ouro termina, procura um chefe elegível que a equipe consiga vencer. A recompensa depende do jogo.
 
 </details>
 

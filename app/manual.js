@@ -1,10 +1,8 @@
 // Cada conta usa um perfil isolado.
-const { app, BrowserWindow, WebContentsView, ipcMain, screen, shell, dialog } = require("electron");
+const { app, BrowserWindow, WebContentsView, session, ipcMain, screen, shell, dialog } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
-const { simulateAccount } = require("./simulator.js");
-const { compareFarm } = require("./farm.js");
 const { createUpdater } = require("./updates");
 
 const GAME = "https://valoridle.com.br/";
@@ -67,12 +65,19 @@ function createHub() {
     panel.send("hub:state", { selection, states, connected });
   }
 
+  const registered = new Set();
   function open(slot) {
     if (accounts.has(slot)) return;
     const webPreferences = {
       partition: "persist:conta-" + slot, backgroundThrottling: false,
       sandbox: true, contextIsolation: true, nodeIntegration: false,
     };
+    if (!registered.has(slot)) {
+      session.fromPartition(webPreferences.partition).registerPreloadScript({
+        type: "frame", filePath: path.join(__dirname, "campaign.js"),
+      });
+      registered.add(slot);
+    }
     const view = new WebContentsView({
       webPreferences: { ...webPreferences, preload: path.join(__dirname, "manual-info.js") },
     });
@@ -104,14 +109,11 @@ function createHub() {
         account.inGame = inGame;
         update();
       }
-      if (!inGame || account.nick !== info.nick) cancelJob(slot);
-      account.campaign = inGame ? info.farm : null;
       account.nick = info?.nick;
-      panel.send("hub:info", slot, info && { ...info, farm: reportFor(account) });
+      panel.send("hub:info", slot, info);
     });
     function status(state) {
       if (accounts.get(slot) !== account || account.state === state) return;
-      cancelJob(slot);
       account.finishRequest?.("unknown");
       account.state = state;
       account.inGame = false;
@@ -134,7 +136,6 @@ function createHub() {
   }
 
   function load(account) {
-    cancelJob(account.slot);
     account.finishRequest?.("unknown");
     account.state = "loading";
     account.inGame = false;
@@ -145,7 +146,6 @@ function createHub() {
   function close(slot) {
     const account = accounts.get(slot);
     if (!account) return;
-    cancelJob(slot);
     account.finishRequest?.("unknown");
     accounts.delete(slot);
     if (!win.isDestroyed()) win.contentView.removeChildView(account.view);
@@ -179,98 +179,11 @@ function createHub() {
         !/^[A-Z0-9]{4,24}$/.test(code)) return "invalid";
     return request(slot, "hub:redeem", "hub:redeemed", code);
   });
-  // Uma única simulação de cada vez. A fila só existe enquanto o diálogo está aberto.
-  let queue = [], running = null;
-  function reportFor(account) {
-    const state = account.campaign;
-    if (!state) return null;
-    if (account.job) return account.job;
-    if (!account.simulation) return { pending: true };
-    if (account.simulation.version !== state.version) return { stale: true };
-    if (account.farm?.base.id !== state.current || account.farm.auto !== Boolean(state.auto)) {
-      account.farm = compareFarm(state, account.simulation.rows);
-    }
-    return account.farm;
-  }
-  function notifyFarm(slot, account) {
-    if (!panel.isDestroyed() && accounts.get(slot) === account)
-      panel.send("hub:farm-report", slot, reportFor(account));
-  }
-  function cancelJob(slot) {
-    queue = queue.filter(n => n !== slot);
-    if (running && running.slot === slot) running.controller.abort();
-    const account = accounts.get(slot);
-    if (account) {
-      account.job = account.simulation = account.farm = account.campaign = null;
-    }
-  }
-  function stopQueue() {
-    queue = [];
-    running?.controller.abort();
-    for (const account of accounts.values()) account.job = null;
-  }
-  async function nextJob() {
-    if (running || !queue.length || panel.isDestroyed()) return;
-    const slot = queue.shift(), account = accounts.get(slot);
-    if (!account?.inGame || !account.campaign) return nextJob();
-    const controller = new AbortController();
-    const { signal } = controller;
-    running = { slot, controller };
-    // Limite por lote. Um mapa grande pode exigir mais tempo no total.
-    const timeout = setTimeout(() => controller.abort("timeout"), 30000);
-    const progress = (done, total, confirming = false) => {
-      if (signal.aborted) return;
-      timeout.refresh();
-      account.job = { done, total, confirming };
-      notifyFarm(slot, account);
-    };
-    try {
-      progress(0, account.campaign.max + 1);
-      const input = await request(slot, "hub:prepare", "hub:prepared");
-      signal.throwIfAborted();
-      if (!input?.source || input.nick !== account.nick) throw Error("Sem equipe");
-      const rows = await simulateAccount(input, signal, progress);
-      signal.throwIfAborted();
-      account.simulation = { version: input.version, rows };
-      account.farm = account.job = null;
-    } catch {
-      account.job = { failed: true };
-    } finally {
-      clearTimeout(timeout);
-      if (signal.aborted) account.job = signal.reason === "timeout" ? { failed: true } : null;
-      running = null;
-      notifyFarm(slot, account);
-      nextJob();
-    }
-  }
-  panel.ipc.on("hub:simulate", (event, first, refresh) => {
-    if (!fromPanel(event) || selection !== "hub" || !SLOTS.includes(first)) return;
-    const slots = refresh ? [first] : [first, ...SLOTS.filter(n => n !== first)];
-    for (const slot of slots) {
-      const account = accounts.get(slot);
-      if (!account?.inGame || !account.campaign || (running?.slot === slot && !running.controller.signal.aborted)) continue;
-      if (!refresh && !account.job?.failed && account.simulation?.version === account.campaign.version) {
-        notifyFarm(slot, account);
-        continue;
-      }
-      account.job = { pending: true };
-      account.simulation = account.farm = null;
-      notifyFarm(slot, account);
-      if (!queue.includes(slot)) queue.push(slot);
-    }
-    if (queue.includes(first)) queue = [first, ...queue.filter(n => n !== first)];
-    nextJob();
-  });
-  panel.ipc.on("hub:stop-simulation", event => { if (fromPanel(event)) stopQueue(); });
-
-  ipcMain.handle("hub:farm", (event, slot, metric, stage, nick, from) => {
-    if (!fromPanel(event) || selection !== "hub" || ![0, 1, 2].includes(metric)) return "invalid";
-    const account = accounts.get(slot);
-    if (!account?.inGame) return "offline";
-    const farm = reportFor(account);
-    if (!farm?.base || account.nick !== nick || farm.base.id !== from ||
-        farm.best[metric]?.id !== stage || !Number.isInteger(stage)) return "stale";
-    return request(slot, "hub:farm", "hub:farmed", { stage, nick, from, version: account.campaign.version });
+  ipcMain.handle("hub:automation", (event, slot, nick, key, enabled) => {
+    if (!fromPanel(event) || selection !== "hub" || !SLOTS.includes(slot) ||
+        !nick || accounts.get(slot)?.nick !== nick || !["team", "farm"].includes(key) ||
+        typeof enabled !== "boolean") return "invalid";
+    return request(slot, "hub:automation", "hub:configured", { nick, key, enabled });
   });
 
   function request(slot, channel, response, data) {
@@ -323,7 +236,6 @@ function createHub() {
   panel.once("did-finish-load", () => SLOTS.forEach(open));
   panel.on("did-finish-load", update);
   win.on("closed", () => {
-    stopQueue();
     updater.stop();
     for (const slot of accounts.keys()) close(slot);
     app.quit();

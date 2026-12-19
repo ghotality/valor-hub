@@ -78,25 +78,25 @@ body:has(#hub-menu:popover-open) #workspace { filter: brightness(.85); }
 #hub-menu img { width: 44px; height: 44px; }
 #hub-menu small, .auto-setting small { display: block; font-size: 13px; color: #525763; font-weight: 400; margin-top: 3px; }
 #update-ready { color: #8d172b; background: #fff2ec; border: 1px solid #bc3248; }
-:is(#updates, #farm) {
+#updates {
   margin: auto; width: min(472px,94vw); color: #252127; background: #fffaf0;
   border: 3px solid #24181e; border-radius: 10px; padding: 0 22px 20px;
   box-shadow: 0 0 0 2px #bc9868, 0 0 0 5px #271d24, 0 15px 34px #100b1660, inset 0 0 0 2px #c7b8a5;
 }
-:is(#updates, #farm)::backdrop { background: #130d1c83; backdrop-filter: blur(2px); }
-:is(#updates, #farm) .dialog-title {
+#updates::backdrop { background: #130d1c83; backdrop-filter: blur(2px); }
+#updates .dialog-title {
   margin: 0 -22px; padding: 0 15px 0 18px; height: 64px; gap: 14px; isolation: isolate;
   background: #251d24; color: #fff3da; border-bottom: 3px solid #bf2a39; position: relative;
 }
-:is(#updates, #farm) .dialog-title::after {
+#updates .dialog-title::after {
   content: ""; position: absolute; inset: 0 0 0 auto; width: 168px; z-index: -1; background: #98172d;
   clip-path: polygon(0 0,100% 0,100% 100%,34% 100%,34% 84%,25% 84%,25% 66%,17% 66%,17% 46%,8% 46%,8% 23%,0 23%);
 }
-#updates img, #farm .dialog-title img { width: 44px; }
-#updates-title, #farm-title { font-size: 23px; letter-spacing: -.5px; }
+#updates img { width: 44px; }
+#updates-title { font-size: 23px; letter-spacing: -.5px; }
 .update-version { font-weight: 700; font-size: 16px; }
 #installed { font-size: 14px; font-weight: 600; color: #605963; }
-#updates-close, #farm-close { margin-left: auto; padding: 7px; border: 1px solid #cf8486; background: #40161d; }
+#updates-close { margin-left: auto; padding: 7px; border: 1px solid #cf8486; background: #40161d; }
 .auto-setting, .update-version { display: flex; align-items: center; justify-content: space-between; padding-block: 16px; border-bottom: 1px solid #c7b8a5; }
 .auto-setting { font-weight: 650; cursor: pointer; font-size: 15px; }
 #auto-update { appearance: none; width: 42px; padding: 3px; background: #686972; border-radius: 18px; cursor: pointer; }
@@ -107,13 +107,13 @@ body:has(#hub-menu:popover-open) #workspace { filter: brightness(.85); }
 #update-message { font-size: 15px; font-weight: 650; }
 #download-progress { display: block; width: 100%; height: 10px; accent-color: #ab1c34; margin-top: 7px; }
 #update-hint { font-size: 13px; line-height: 19px; margin-top: 2px; color: #605963; }
-:is(#update-action, #farm-go) {
+#update-action {
   width: 100%; min-height: 49px; background: #ae1e32; color: #fff4de; font-size: 16px;
   border: 2px solid #32111e; border-radius: 5px; text-shadow: 0 2px #6b1125; gap: 11px;
   box-shadow: inset 0 0 0 1px #f59767,inset 0 -5px #7c1124,inset 0 4px #dc3741,0 2px #341620;
 }
-:is(#update-action, #farm-go):enabled:hover { background: #bf2237; }
-:is(#update-action, #farm-go):disabled { opacity: .65; cursor: default; }
+#update-action:enabled:hover { background: #bf2237; }
+#update-action:disabled { opacity: .65; cursor: default; }
 #theme, #discord { height: 34px; background: white; color: #2c3644; border: 1px solid #8997a8; border-radius: 9px; }
 #discord { padding: 7px 12px; gap: 7px; }
 #theme { width: 36px; }
@@ -289,8 +289,8 @@ dd { font-size: 16px; font-variant-numeric: tabular-nums; font-weight: 650; marg
 .dark .member { background: #18191d; box-shadow: inset 0 0 0 1px #34353a; }
 .dark .member img { filter: brightness(1.12); }
 .dark dl > div + div, .dark .gold-rate { border-left-width: 1px; }
-.dark #hub-menu, .dark #redeem, .dark :is(#updates, #farm) { background: var(--surface); color: var(--ink); border-color: #151419; }
-.dark :is(#updates, #farm) { box-shadow: 0 0 0 2px #bc9868,0 0 0 5px #271d24,inset 0 0 0 2px var(--edge); }
+.dark #hub-menu, .dark #redeem, .dark #updates { background: var(--surface); color: var(--ink); border-color: #151419; }
+.dark #updates { box-shadow: 0 0 0 2px #bc9868,0 0 0 5px #271d24,inset 0 0 0 2px var(--edge); }
 .dark #hub-menu { box-shadow: inset 0 0 0 1px #555259, 0 8px 24px #0007; }
 .dark #hub-menu button, .dark #code { color: var(--ink); }
 .dark #hub-menu button::after { border-color: #ed7a7e; }

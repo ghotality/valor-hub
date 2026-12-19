@@ -22,7 +22,8 @@ window.addEventListener("DOMContentLoaded", () => {
     inventory: "Inventário", chests: "Baús", eggs: "Ovos" };
   function showInfo(entry, info) {
     const { row, slot } = entry;
-    entry.report = info?.farm;
+    entry.flags = info?.automations;
+    entry.nick = info?.nick;
     const name = row.querySelector("h2");
     name.textContent = info?.nick || "Conta #" + slot;
     name.title = name.textContent;
@@ -159,166 +160,55 @@ window.addEventListener("DOMContentLoaded", () => {
       available: "Baixar atualização", downloading: "Baixando…",
     })[phase] || "Verificar atualizações";
   });
-  const farm = $("#farm"), go = $("#farm-go"), status = $("#farm-status");
-  const metrics = ["XP", "Ouro", "Baús"];
-  const format = value => value == null ? "—" : value.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
-  const unit = (index, value) => format(value) + [" XP", " de ouro", " baús"][index];
-  let selected = 0, metric = 0, changing = false;
-  function pick(parent, markup, onClick) {
-    const button = document.createElement("button");
-    button.innerHTML = markup;
-    button.addEventListener("click", () => {
-      if (changing) return;
-      status.textContent = "";
-      onClick();
-      renderFarm();
+  const automations = $("#automations");
+  const options = [...automations.querySelectorAll("[data-option]")];
+  const hint = automations.querySelector("[role=alert]");
+  let selected = rows[0];
+  for (const entry of rows) {
+    const tab = document.createElement("button");
+    tab.dataset.slot = entry.slot;
+    const avatar = document.createElement("i");
+    avatar.className = "hero";
+    tab.append(avatar, "Conta #" + entry.slot);
+    tab.addEventListener("click", () => {
+      selected = entry;
+      renderOptions();
     });
-    $(parent).append(button);
-    return button;
+    automations.querySelector(".accounts").append(tab);
+    entry.optionTab = tab;
   }
-  const accounts = rows.map(({ slot }, i) => {
-    const button = pick("#farm-accounts", '<i class="hero"></i><span></span>', () => { selected = i; });
-    button.dataset.slot = slot;
-    return button;
-  });
-  const choices = metrics.map((label, i) => {
-    const icon = ["farm-xp", "gold", "chests"][i];
-    const content = '<svg aria-hidden="true"><use href="#' + icon + '"/></svg>' + label;
-    const row = $("#farm tbody").insertRow();
-    row.insertCell().innerHTML = "<b>" + content + "</b>";
-    for (let j = 0; j < 3; j++) row.insertCell();
-    return pick("#farm-choices", content, () => { metric = i; });
-  });
-  function renderFarm() {
-    accounts.forEach((button, i) => {
-      const entry = rows[i];
-      const nick = entry.row.querySelector("h2").textContent;
-      button.title = "#" + entry.slot + " · " + nick;
-      button.querySelector("span").textContent = nick;
-      button.classList.toggle("offline", !entry.row.hasAttribute("data-connected"));
-      button.setAttribute("aria-pressed", i === selected);
-      button.disabled = changing;
-    });
-    choices.forEach((button, i) => {
-      button.setAttribute("aria-pressed", i === metric);
-      button.disabled = changing;
-    });
-    const { row, report } = rows[selected];
-    const top = report?.best?.[metric];
-    const progress = $("#farm-progress");
-    const simulating = Number.isInteger(report?.done);
-    progress.hidden = !simulating;
-    if (simulating) {
-      progress.max = report.total;
-      progress.value = report.done;
+  function renderOptions() {
+    for (const entry of rows) entry.optionTab.setAttribute("aria-pressed", entry === selected);
+    for (const button of options) {
+      button.disabled = !selected.flags || !!selected.pending;
+      button.setAttribute("aria-checked", selected.flags?.[button.dataset.option] === true);
     }
-    $("#farm-refresh").disabled = changing || simulating || !report;
-    $("#farm-result").hidden = !top;
-    $("#farm-empty").hidden = Boolean(top);
-    if (!top) {
-      go.disabled = true;
-      $("#farm-empty").textContent = !row.hasAttribute("data-connected") ? "Entre no jogo com esta conta para simular." :
-        !report ? "Abra a campanha e aguarde os dados da equipe." :
-        report.failed ? "Simulação indisponível. Confira a campanha e clique em Recalcular." :
-        report.stale ? "A equipe, os bônus ou as fases mudaram. Clique em Recalcular." :
-        report.pending ? "Aguardando a simulação desta conta…" :
-        simulating ? (report.confirming ? "Conferindo as melhores fases…" :
-          "Simulando " + report.done + " de " + report.total + " fases com sua equipe…") :
-        metric === 2 ? "Nenhum baú previsto nas fases vencidas pela equipe." :
-        "Nenhuma fase vencida com ganho desse recurso.";
-      return;
-    }
-    const { base, auto } = report;
-    const here = top.id === base.id;
-    const other = here ? report.alternatives[metric] : null;
-    const reference = other || base;
-    const a = reference.values[metric], b = top.values[metric];
-    const change = b - a;
-    const label = metrics[metric];
-    $(".farm-place").dataset.tone = (top.world + 1) % 4;
-    $("#farm-badge").textContent = "Melhor para " + label + " · Simulação";
-    $("#farm-world").textContent = top.name;
-    $("#farm-stage").textContent = "Mundo " + top.world + " · Fase " + top.phase + "/10 · " + top.difficulty;
-    $("#farm-rate").textContent = !here && a > 0 && change > 0
-      ? "↗  +" + format(change * 100 / a) + "% de " + label + " por hora"
-      : unit(metric, b) + " por hora";
-    go.disabled = changing || (here && !auto);
-    go.querySelector("span").textContent = changing ? "Mudando de fase…" :
-      here && !auto ? "Farmando em " + top.code :
-      (here ? "Manter na fase " : "Farmar na fase ") + top.code;
-    $("#farm-current").textContent = (other ? "2ª melhor · " : "Atual · ") + reference.code;
-    $("#farm-suggested").textContent = (here ? "Atual · " : "Sugerida · ") + top.code;
-    $("#farm-current").title = reference.difficulty;
-    $("#farm-suggested").title = top.difficulty;
-    $("#farm-source").textContent = report.count + (report.count === 1 ? " fase simulada" : " fases simuladas");
-    const losses = [];
-    metrics.forEach((_, i) => {
-      const line = $("#farm tbody").rows[i];
-      const x = reference.values[i], y = top.values[i];
-      const diff = x == null || y == null ? null : y - x;
-      line.classList.toggle("chosen", i === metric);
-      line.cells[1].textContent = format(x);
-      line.cells[2].textContent = format(y);
-      line.cells[3].className = diff > 0 ? "plus" : diff < 0 ? "minus" : "";
-      line.cells[3].textContent = (diff > 0 ? "+" : "") + format(diff);
-      if (diff < 0) losses.push(unit(i, -diff));
-    });
-    $("#farm-summary").textContent = here ? "A fase atual é a recomendada para " + label + "." :
-      change > 0 ? "Na fase " + top.code + ", a previsão é de mais " + unit(metric, change) + " por hora." :
-      "A fase " + top.code + " oferece uma chance maior de vitória.";
-    const confidence = top.wins + "/" + top.runs + " vitórias · " + format(top.seconds) + " s por luta";
-    $("#farm-trade").textContent = confidence + (losses.length && !here
-      ? " · Menos " + losses.join(" e ") + " por hora." : ".");
-    $("#farm-note").textContent = report.preview ? "Prévia · A troca é simulada e não altera o jogo." :
-      auto ? "Ao farmar, o HUB desmarca “Avançar sozinho” nesta conta." :
-      "Estimativa para a equipe atual, sem recompensas de primeira vitória.";
-    $("#farm-source").title = "Todas as fases liberadas · Prioridade para 80% ou mais de vitórias. " +
-      "O cálculo inclui derrotas e respeita os intervalos dos baús.";
+    hint.textContent = selected.flags ? "" : selected.row.hasAttribute("data-connected")
+      ? "Aguardando os dados da campanha nesta conta." : "Entre no jogo com esta conta para ativar as automações.";
   }
-  ipcRenderer.on("hub:farm-report", (_event, slot, report) => {
-    rows[slot - 1].report = report;
-    if (farm.open && selected === slot - 1 && !changing) renderFarm();
-  });
-  $("#farm-refresh").addEventListener("click", () => {
-    status.textContent = "";
-    ipcRenderer.send("hub:simulate", selected + 1, true);
-  });
-  farm.addEventListener("close", () => ipcRenderer.send("hub:stop-simulation"));
-  $("#open-farm").addEventListener("click", () => {
+  for (const button of options) {
+    button.append($("#pixel-switch").content.cloneNode(true));
+    button.addEventListener("click", async event => {
+      if (!event.isTrusted || !automations.open || !selected.flags || selected.pending) return;
+      const entry = selected, key = button.dataset.option, nick = entry.nick;
+      const enabled = !entry.flags[key];
+      entry.pending = true;
+      renderOptions();
+      const result = await ipcRenderer.invoke("hub:automation", entry.slot, nick, key, enabled).catch(() => null);
+      entry.pending = false;
+      if (!entry.flags || entry.nick !== nick) return renderOptions();
+      const ok = result?.[key] === enabled;
+      if (ok) entry.flags = result;
+      renderOptions();
+      if (selected === entry && !ok) hint.textContent = "Não foi possível alterar a opção. Tente novamente.";
+    });
+  }
+  $("#open-automations").addEventListener("click", () => {
     menu.hidePopover();
-    selected = Math.max(0, rows.findIndex(entry => entry.report));
-    metric = 0;
-    status.textContent = "";
-    renderFarm();
-    farm.showModal();
-    ipcRenderer.send("hub:simulate", selected + 1, false);
+    renderOptions();
+    automations.showModal();
   });
-  $("#farm-close").addEventListener("click", () => farm.close());
-  farm.addEventListener("cancel", event => { if (changing) event.preventDefault(); });
-  go.addEventListener("click", async event => {
-    const { report, slot, row } = rows[selected];
-    const top = report?.best?.[metric];
-    if (!event.isTrusted || !farm.open || changing || !top || go.disabled) return;
-    const messages = {
-      success: "Farm confirmado na fase " + top.code + ".",
-      preview: "Simulação concluída na fase " + top.code + ".",
-      busy: "Feche a janela aberta no jogo ou aguarde a batalha terminar.",
-      stale: "A campanha mudou. Confira a nova recomendação.",
-      partial: "Confira a fase e desmarque “Avançar sozinho” no mapa.",
-      offline: "Esta conta saiu do jogo.",
-      unavailable: "Não foi possível acessar a fase. Confira o mapa desta conta.",
-    };
-    changing = true;
-    $("#farm-close").disabled = true;
-    status.textContent = "";
-    renderFarm();
-    const result = await ipcRenderer.invoke("hub:farm", slot, metric, top.id,
-      row.querySelector("h2").textContent, report.base.id).catch(() => "unknown");
-    changing = false;
-    $("#farm-close").disabled = false;
-    status.textContent = messages[result] || "O jogo não confirmou a troca. Confira a conta.";
-    renderFarm();
-  });
+  automations.querySelector(".close").addEventListener("click", () => automations.close());
 
   const dialog = $("#redeem"), input = $("#code"), submit = $("#redeem-all");
   const replies = {
@@ -415,7 +305,7 @@ window.addEventListener("DOMContentLoaded", () => {
   ipcRenderer.on("hub:info", (_event, slot, info) => {
     const entry = rows[slot - 1];
     if (entry.row.dataset.state === "open") showInfo(entry, info);
-    if (farm.open && !changing) renderFarm();
+    if (automations.open) renderOptions();
     if (dialog.open && !redeeming && !completed) {
       const label = dialog.querySelector('[data-slot="' + slot + '"] b');
       if (label) label.textContent = entry.row.querySelector("h2").textContent;
@@ -450,7 +340,7 @@ window.addEventListener("DOMContentLoaded", () => {
       action.setAttribute("aria-label", action.textContent + " " + slot);
       action.hidden = selection === slot && state !== "error";
     }
-    if (farm.open && !changing) renderFarm();
+    if (automations.open) renderOptions();
     prepareRedemption();
   });
 });

@@ -45,6 +45,29 @@ if (!process.versions.electron) {
   function portraitFor(portraits, slot, index) {
     return portraits[((slot - 1) * 5 + index) % portraits.length];
   }
+  function campaignFixture() {
+    const S = JSON.parse(localStorage.getItem("valor-idle-save-v1:teste"));
+    const AGENTS = ["lotus", "brisa", "abalo", "koda", "zora"].map(id => ({ id, role: "dps" }));
+    const SLOTS = ["arma", "habilidade", "mouse", "mousepad", "teclado", "idolo"];
+    const CHESTS = { dourado: { cd: 900 } }, UI = {}, itemMap = new Map();
+    let B = { mode: "campaign", s: S.prog.cur };
+    const profNick = () => S.prof.nick, acctKey = () => "teste", GAME_READY = () => true;
+    const modalOpen = () => !document.querySelector("#modal").hidden;
+    const partyHeroes = () => S.heroes, partyPower = () => 500, heroCalc = () => ({ power: 100 });
+    const formationOrder = h => h, tpSnap = h => h, bossWorthy = () => true;
+    const noop = () => {}, renderPartyBar = noop, renderTop = noop, renderPanel = noop, saveLocal = noop;
+    const uiDirty = noop, equipItem = noop, campCmd = noop, xpmReset = noop, srvNow = Date.now;
+    const campRwOfGame = noop, campRwMul = () => 1, xpFrontMul = () => 1;
+    function campSim() { return { win: 1, x: 12, d: 12 }; }
+    function onPartyChanged() { window.changes++; }
+    function startBattle() { window.moves++; B = { mode: "campaign", s: S.prog.cur }; }
+    window.nextWorld = () => {
+      S.prog.max = 230;
+      S.prog.auto = false;
+      S.heroes[0].ab = [3, 4];
+    };
+  }
+
   function gamePage(n, portraits) {
     const { nick, members, power, gold, dia, frag } = profiles[n - 1];
     const party = Array.from({ length: members }, (_, i) => i + 1);
@@ -70,12 +93,6 @@ if (!process.versions.electron) {
         <span class="cur frag">${frag}</span></div>
       <style>#title:not([hidden]) ~ .nv { display:none }</style>
       <button class="nv on" data-tab="jogar">Jogar</button>
-      <button class="on" data-act="mapTier" data-v="1">Difícil</button>
-      <button class="on" data-act="mapWorld" data-v="2" title="Mundo 3 · Oásis Rubro · 10/10 fases"
-        onclick="document.querySelector('[data-s=&quot;225&quot;]').hidden=false;this.className='on'">3</button>
-      <input type="checkbox" data-chg="auto" checked>
-      <button data-act="goStage" data-s="225">6</button>
-      <button class="here" data-act="goStage" data-s="227">8</button>
       <button id="postBtn">Correio</button>
       <div id="toasts"><div class="toast">Código aceito!</div></div>
       <div id="modal" class="hidden" hidden><div id="modalBox"></div></div>
@@ -83,37 +100,6 @@ if (!process.versions.electron) {
       <div id="hudTray"><button data-act="trayOpen" title="Baú: 103 para abrir"></button>
         <button data-act="trayOpenD" title="Baús de masmorra: 2 para abrir"></button>
         <button class="tr-egg" title="Ovo Comum: 7 para abrir."></button></div>
-      <script type="text/plain">
-const $=null;function mulberry32(){return () => .5}
-const STATS=null;
-const RAR_ALL=null;
-const GZERO=null;
-let S=null;
-const RF=null;
-let B=null;
-const BIOMES=null;
-const PVP={W:1};
-const DBF=null;
-const SUP_ON=null;
-const CXR=null;
-const SUMMON=null;
-const HK=null;
-const NJ=null;
-const ZK=null;
-const EL=null;
-const BK=null;
-const DB_KITS=null;
-const EPX=null;
-function invHeroes(){}
-const TP_HPK=1;
-const ST={V:1};
-const XPF=null;
-const PET={LIVE:true};function rebuildMaps(){}function partyHeroes(){return S.heroes}function partyPower(){return 100}function formationOrder(h){return h}function tpSnap(h){return {aid:h.id,max:10}}function campRwMul(){return 1}function xpFrontMul(){return 1}function stageInfo(){return {wd:{n:"Oásis Rubro"}}}function campDropEnd(t,r){t.chests={a:(t.chests?.a||0)+(r.s===228?48:36)}}function campSim(h,seed,id){return {win:1,d:3600,x:id===(h.length===2?226:225)?90768:74400,g:id===226?56250:45000,km:[1,1,0]}}
-const STEP=.05;
-const LANE_H=112,GROUND_Y=86,FEET_Y=101,BGW=480;
-const BOOST_MUL={xp:1,gold:1},VIP={XP:1},BLESS={PCT:1};
-boss_w01: Object.assign({"cell":[1,1],"hit":1}, { strip: "" })
-      </script>
       <script>
         // O card da Isa traz um rosto diferente da figura de corpo inteiro.
         const CUSTOM_ART = {
@@ -121,20 +107,15 @@ boss_w01: Object.assign({"cell":[1,1],"hit":1}, { strip: "" })
           ramos: { portrait: 'https://invalid.example/ignorar.png' },
         };
         localStorage.setItem('valor-idle-save-v1:teste', JSON.stringify({
-          prog: {cur:227, max:229, auto:true},
-          heroes: ${JSON.stringify(party.map(id=>({ id, lv: 10, eq: {} })))},
+          prog: {cur:227, max:229, auto:false},
+          heroes: ${JSON.stringify(party.map(id=>({ id, lv: 10, a:id-1, ab:[3,4], eq: {} })))},
           stats:{ xpRate: 9999, goldRate: ${n * 12.5} }, rei:{lv:${n + 17}},
           prof:{nick:${JSON.stringify(nick)}}, items:[{},{}], invCap:200, party:${JSON.stringify(party)}
         }));
-        window.moves = 0;
-        document.querySelector('[data-s="225"]').onclick = event => {
-          window.moves++;
-          document.querySelector('[data-s="227"]').className = '';
-          event.target.className = 'here';
-          const save = JSON.parse(localStorage.getItem('valor-idle-save-v1:teste'));
-          save.prog.cur = 225;
-          localStorage.setItem('valor-idle-save-v1:teste', JSON.stringify(save));
-        };
+        window.moves = window.changes = 0;
+        const client = document.createElement("script");
+        client.textContent = ${JSON.stringify("(" + campaignFixture.toString().replace("campaignFixture", "") + ")();")};
+        document.body.appendChild(client);
         window.entries = 0;
         window.codes = [];
         document.querySelector("#postBtn").onclick = () => {
@@ -200,8 +181,8 @@ boss_w01: Object.assign({"cell":[1,1],"hit":1}, { strip: "" })
     const run = js => win.webContents.executeJavaScript(js);
     const click = selector => run(`document.querySelector('${selector}').click()`);
     const mode = name => wait(name, () => run(`document.body?.dataset.mode === '${name}'`));
-    const farmReady = () => wait("simulação da equipe selecionada", () =>
-      run("document.querySelector('#farm').open && !document.querySelector('#farm-result').hidden"), 14000);
+    const automationReady = () => wait("preferências da campanha", () =>
+      run("document.querySelector('#automations').open && !document.querySelector('#automations .option').disabled"));
     const view = n => win.contentView.children.find(v => v.webContents?.session === sessions.get(n));
     const loaded = n => view(n)?.webContents.getURL() === game && !view(n).webContents.isLoading();
     const row = (n, action) => `#workspace > section[data-slot="${n}"] [data-action="${action}"]`;
@@ -345,10 +326,10 @@ boss_w01: Object.assign({"cell":[1,1],"hit":1}, { strip: "" })
       await preview("hub-" + width + ".png");
       if (width === 1360) {
         await click("#open-menu");
-        await click("#open-farm");
-        await farmReady();
-        await preview("farm-light.png");
-        await click("#farm-close");
+        await click("#open-automations");
+        await automationReady();
+        await preview("automacoes-claro.png");
+        await click("#automations .close");
       }
       await click("#theme");
       assert.ok(await run("document.body.classList.contains('dark') && localStorage.getItem('hub-theme') === 'dark'"));
@@ -362,22 +343,13 @@ boss_w01: Object.assign({"cell":[1,1],"hit":1}, { strip: "" })
           codes.right <= innerWidth && codes.top > 54;
       })()`));
       await preview("menu-" + width + ".png");
-      await click("#open-farm");
-      await farmReady();
-      assert.equal(await run("document.querySelector('#farm-go span').textContent"), "Farmar na fase 3-6");
-      assert.ok(await run("document.querySelector('#farm').scrollWidth <= document.querySelector('#farm').clientWidth"));
-      await preview("farm-" + width + ".png");
-      await click('#farm-accounts button[data-slot="4"]');
-      await farmReady();
-      assert.equal(await run("document.querySelector('#farm-go span').textContent"), "Farmar na fase 3-7");
-      assert.equal(await run("document.querySelector('#farm tbody td:nth-child(4)').textContent"), "+16.368");
-      assert.match(await run("document.querySelector('#farm-source').textContent"), /230 fases simuladas/);
-      await click('#farm-accounts button[data-slot="1"]');
-      await click("#farm-choices button:nth-child(2)");
-      assert.equal(await run("document.querySelector('#farm-go span').textContent"), "Farmar na fase 3-7");
-      await click("#farm-choices button:nth-child(3)");
-      assert.equal(await run("document.querySelector('#farm-go span').textContent"), "Farmar na fase 3-9");
-      await click("#farm-close");
+      await click("#open-automations");
+      await automationReady();
+      assert.ok(await run("document.querySelectorAll('#automations [role=switch][aria-checked=false]').length===2"));
+      assert.ok(await run("document.querySelectorAll('#automations .accounts button').length===4"));
+      assert.ok(await run("document.querySelector('#automations').getBoundingClientRect().bottom + 16 <= innerHeight"));
+      await preview("automacoes-" + width + ".png");
+      await click("#automations .close");
       await click("#open-menu");
       await click("#open-updates");
       await preview("updates-" + width + ".png");
@@ -434,40 +406,48 @@ boss_w01: Object.assign({"cell":[1,1],"hit":1}, { strip: "" })
     }
     await checkIndicators();
     await click("#open-menu");
-    await click("#open-farm");
-    await wait("diálogo de farm", () => run("document.querySelector('#farm').open"));
-    await click('#farm-accounts button[data-slot="3"]');
-    await farmReady();
-    await contents[2].executeJavaScript(`{
-      const save = JSON.parse(localStorage.getItem('valor-idle-save-v1:teste'));
-      save.heroes[0].lv++;
-      localStorage.setItem('valor-idle-save-v1:teste', JSON.stringify(save));
-    }`);
-    await wait("invalidar a equipe anterior", () => run(
-      "document.querySelector('#farm-empty').textContent.includes('mudaram') && document.querySelector('#farm-go').disabled"));
-    await click("#farm-refresh");
-    await farmReady();
-    await contents[2].executeJavaScript(`
-      document.querySelector('[data-act=mapWorld]').className = '';
-      document.querySelector('[data-s="225"]').hidden = true;
-    `);
-    const point = await run(`(() => {
-      const r = document.querySelector('#farm-go').getBoundingClientRect();
-      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    })()`);
-    const debug = win.webContents.debugger;
-    debug.attach("1.3");
-    try {
-      for (const type of ["mousePressed", "mouseReleased"]) {
-        await debug.sendCommand("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
-      }
-      await wait("farm confirmado", () => run("document.querySelector('#farm-status').textContent.includes('confirmado')"));
-    } finally { debug.detach(); }
-    await wait("fase fixada", () => run("document.querySelector('#farm-go').disabled"));
-    assert.match(await run("document.querySelector('#farm-current').textContent"), /2ª melhor/);
+    await click("#open-automations");
+    await click('#automations [data-slot="3"]');
+    const switchState = key => run(`document.querySelector('[data-option="${key}"]').ariaChecked`);
+    const toggle = async key => {
+      const point = await run(`(() => {
+        const r = document.querySelector('[data-option="${key}"] .switch').getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      })()`);
+      const debug = win.webContents.debugger;
+      debug.attach("1.3");
+      try {
+        for (const type of ["mousePressed", "mouseReleased"]) {
+          await debug.sendCommand("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+        }
+      } finally { debug.detach(); }
+    };
+    await toggle("team");
+    await wait("ligar equipe", async () => await switchState("team") === "true");
+    await wait("troca de skills", async () => (await eachPage("window.changes"))[2] === 1);
+    assert.deepEqual(await eachPage("window.changes"), [0, 0, 1, 0]);
+    assert.deepEqual(await eachPage("window.moves"), [0, 0, 0, 0]);
+    await preview("automacoes-ativas.png");
+    await click('#automations [data-slot="4"]');
+    assert.equal(await switchState("team"), "false");
+    await click('#automations [data-slot="3"]');
+    assert.equal(await switchState("team"), "true");
+    await toggle("farm");
+    await wait("ligar avanço", async () => await switchState("farm") === "true");
+    await wait("avançar na conta 3", async () => (await eachPage("window.moves"))[2] === 1);
     assert.deepEqual(await eachPage("window.moves"), [0, 0, 1, 0]);
-    assert.deepEqual(await eachPage("document.querySelector('[data-chg=auto]').checked"), [true, true, false, true]);
-    await click("#farm-close");
+    await click("#automations .close");
+    await contents[2].executeJavaScript("window.nextWorld()");
+    await wait("reanálise com o menu fechado", async () =>
+      (await eachPage("window.changes"))[2] === 2 && (await eachPage("window.moves"))[2] === 2);
+    assert.deepEqual(await eachPage("window.moves"), [0, 0, 2, 0]);
+    await click("#open-menu");
+    await click("#open-automations");
+    await toggle("farm");
+    await wait("desligar farm", async () => await switchState("farm") === "false");
+    await toggle("team");
+    await wait("desligar equipe", async () => await switchState("team") === "false");
+    await click("#automations .close");
     await contents[2].executeJavaScript("document.querySelector('#wallet .gold').textContent = '98,7K'");
     profiles[2].gold = "98,7K";
     await checkIndicators();

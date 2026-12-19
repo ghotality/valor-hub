@@ -45,6 +45,8 @@ function fixture(t) {
 }
 
 test("só aceita versões estáveis mais novas e o ZIP esperado com digest", () => {
+  assert.equal(releaseInfo(release("v2.0.0"), "1.1.1").version, "2.0.0");
+  assert.equal(releaseInfo(release("v2.0.0"), "2.0.0"), null);
   assert.equal(releaseInfo(release(), "1.0.2").version, "1.0.10");
   assert.equal(releaseInfo(release("1.2.0"), "1.10.0"), null);
   assert.equal(releaseInfo(release(), "1.0.10"), null);
