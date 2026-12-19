@@ -151,6 +151,152 @@ if (window.top === window && location.origin === "https://valoridle.com.br") {
     return savedCampaign(save);
   }
 
+  // Mantém dados de combate separados da conta, dos cookies e do restante do save.
+  function combatTeam(save) {
+    if (!Array.isArray(save.heroes) || !Array.isArray(save.party) || !Array.isArray(save.items)) return null;
+    const heroes = save.party.filter(Boolean).map(id => save.heroes.find(hero => hero.id === id));
+    if (!heroes.length || heroes.some(h => !h)) return null;
+    const gear = new Set(heroes.flatMap(hero => Object.values(hero.eq || {})));
+    const pets = {};
+    for (const h of heroes) if (typeof h.pt === "string" && save.pets?.[h.pt]) pets[h.pt] = save.pets[h.pt];
+    const party = heroes.map(h => h.id);
+    return { party, items: save.items.filter(item => gear.has(item.id)), pets,
+      heroes: heroes.map(({ id, a, r, lv, b, ab, eq, pt }) => ({ id, a, r, lv, b, ab, eq, pt })),
+      set: { nums: false }, stats: {}, gold: 0, prog: { cur: save.prog.cur, max: save.prog.max, firsts: {} },
+      play: 0, cd: {} };
+  }
+
+  function bonuses(save) {
+    const now = Date.now();
+    const banner = document.querySelector("#hudEvt");
+    const evt = { xp: 1, gold: 1 };
+    if (banner?.textContent.includes("Bônus global")) {
+      const label = banner.querySelector("b")?.textContent || "";
+      let factor = 1;
+      for (const part of label.split("·")) {
+        const percent = part.match(/\+(\d+)%/)?.[1];
+        if (percent) factor = 1 + Number(percent) / 100;
+        if (/EXP/i.test(part)) evt.xp = factor;
+        if (/ouro/i.test(part)) evt.gold = factor;
+      }
+    }
+    return { bst: { xp: save.bst?.xp > now, gold: save.bst?.gold > now },
+      vip: save.vipEnd > now, bls: Boolean(banner?.textContent.includes("Bênção")), evt };
+  }
+
+  // Só os módulos do motor já carregado vão para o processo de simulação.
+  // Não rode o código coletado aqui, na página em jogo ou no processo principal.
+  function combatSource(source) {
+    const lines = source.split("\n");
+    const starts = ["const $=", "const STATS=", "const RAR_ALL=", "const GZERO=", "let S=null;",
+      "const RF=", "let B=null;", "const BIOMES=", "const PVP={W:", "const DBF=", "const SUP_ON=", "const CXR=",
+      "const SUMMON=", "const HK=", "const NJ=", "const ZK=", "const EL=", "const BK=",
+      "const DB_KITS=", "const EPX=", "function invHeroes(", "const TP_HPK=", "const ST={V:", "const XPF=", "const PET={LIVE:"];
+    const blocks = starts.map(prefix => lines.find(line => line.startsWith(prefix)));
+    if (blocks.some(line => !line || line.length > 200000 || line.includes("data:audio"))) return null;
+    // Parâmetros da versão carregada, sem imagens, áudio ou scripts de inicialização.
+    const step = source.match(/const STEP=[.\d]+;/)?.[0];
+    const floor = source.match(/const LANE_H=\d+,GROUND_Y=\d+,FEET_Y=\d+,BGW=\d+;/)?.[0];
+    const bonuses = ["BOOST_MUL", "VIP", "BLESS"].map(key =>
+      source.match(new RegExp("\\b" + key + "=\\{[^{};]{1,300}\\}"))?.[0]);
+    if (!step || !floor || bonuses.some(b => !b)) return null;
+    blocks.push(floor, "const " + bonuses.join(",") + ";");
+    const enemies = {};
+    for (const m of source.matchAll(/^\s*(\w+): Object\.assign\((\{"cell":[^\n]{1,650}?\}), \{ strip:/gm)) {
+      const { hit, topY, footY, fly } = JSON.parse(m[2]);
+      enemies[m[1]] = { hit, topY, footY, fly };
+    }
+    if (!enemies.boss_w01) return null;
+    blocks.push("const ENEMY_ART=" + JSON.stringify(enemies));
+    return blocks.join("\n;\n") + "\n;" + step;
+  }
+
+  let version = 0, previousTeam, engine;
+  function farmData(save, currentActivity) {
+    if (!save?.prog || currentActivity?.mode !== "Campanha") return null;
+    const here = $('[data-act="goStage"].here[data-s]');
+    const current = here ? Number(here.dataset.s) : save.prog.cur;
+    const max = number(save.prog.max);
+    const auto = $('input[data-chg="auto"]')?.checked ?? save.prog.auto;
+    if (number(current) == null || max == null || current > max) return null;
+    const team = combatTeam(save);
+    if (!team) return null;
+    const rewards = bonuses(save);
+    const key = JSON.stringify([save.prof.nick, team.heroes, team.items, team.pets, rewards, max]);
+    if (previousTeam?.key !== key) version++;
+    team.prog.cur = current;
+    previousTeam = { key, profile: team, rewards };
+    return { current, max, auto, version };
+  }
+
+  ipcRenderer.on("hub:prepare", (_event, id) => {
+    let result = null;
+    try {
+      const info = snapshot();
+      if (info?.farm && !info.saved) {
+        if (!engine) {
+          for (const script of document.scripts) {
+            if (script.src) continue;
+            const source = script.textContent;
+            if (source.includes("function campSim(")) {
+              engine = combatSource(source);
+              break;
+            }
+          }
+        }
+        if (engine) result = { source: engine, profile: previousTeam.profile, rewards: previousTeam.rewards,
+          version: info.farm.version, nick: info.nick };
+      }
+    } catch { /* Cliente incompatível ou jogo recarregando. */ }
+    ipcRenderer.send("hub:prepared", id, result);
+  });
+
+  // Um clique do usuário, uma única mudança pelo mapa do jogo. Sem editar
+  // o save, fechar janelas alheias ou iniciar outras tentativas em segundo plano.
+  async function goFarm({ stage, nick, from, version: expected }) {
+    const info = snapshot();
+    if (!info || info.saved) return "offline";
+    if (info.nick !== nick || info.farm?.version !== expected || info.farm.current !== from ||
+        !Number.isInteger(stage) || stage < 0 || stage > info.farm.max) return "stale";
+    const busy = () => visible($("#modal:not(.hidden)")) || visible($("#title")) ||
+      Boolean(text($("#stageInfo .mode-tag")));
+    const find = async selector => {
+      for (let i = 0; i < 15 && !busy(); i++) {
+        const node = $(selector);
+        if (visible(node) && !node.matches(':disabled,[aria-disabled="true"],.locked')) return node;
+        await new Promise(resolve => setTimeout(resolve, 60));
+      }
+    };
+    if (busy()) return "busy";
+    const play = await find('.nv[data-tab="jogar"]');
+    if (!play) return "unavailable";
+    if (!play.classList.contains("on")) play.click();
+    const tier = await find('[data-act="mapTier"][data-v="' + Math.floor(stage / 200) + '"]');
+    if (!tier) return "unavailable";
+    if (!tier.classList.contains("on")) tier.click();
+    const world = await find('[data-act="mapWorld"][data-v="' + Math.floor(stage % 200 / 10) + '"]');
+    if (!world) return "unavailable";
+    if (!world.classList.contains("on")) world.click();
+    const selector = '[data-act="goStage"][data-s="' + stage + '"]';
+    const target = await find(selector);
+    if (!target || busy()) return "unavailable";
+    const check = snapshot();
+    if (check?.nick !== nick || check.farm?.version !== expected || check.farm.current !== from || stage > check.farm.max) return "stale";
+    if (stage !== from && !target.classList.contains("here")) target.click();
+    if (!await find(selector + ".here")) return "unknown";
+    const advance = await find('input[data-chg="auto"]');
+    if (!advance) return "partial";
+    if (advance.checked) advance.click();
+    if (!$(selector + ".here") || $('input[data-chg="auto"]')?.checked !== false) return "partial";
+    return "success";
+  }
+  ipcRenderer.on("hub:farm", async (_event, id, data) => {
+    let result = "unknown";
+    try { result = await goFarm(data); } catch { /* A tela mudou durante a troca. */ }
+    if (result === "success" || result === "partial") publish();
+    ipcRenderer.send("hub:farmed", id, result);
+  });
+
   function visible(element) {
     return element?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
       element.getClientRects().length > 0;
@@ -199,8 +345,10 @@ if (window.top === window && location.origin === "https://valoridle.com.br") {
     const rare = text($(".pt-egg.raro .pt-have u"));
     const incubating = document.querySelectorAll(".pt-inc:not(.empty)").length;
     const eggs = common ?? (tray && $('.nv[data-tab="pets"]') ? 0 : null);
+    const currentActivity = activity(save);
     return {
-      nick, power, king: kingLevel(save), party: cards.map(hero), activity: activity(save),
+      nick, power, king: kingLevel(save), party: cards.map(hero), activity: currentActivity,
+      farm: farmData(save, currentActivity),
       gold: text($("#wallet .gold")), dia: text($("#wallet .dia")), frag: text($("#wallet .frag")),
       inventory: text($('[data-act="invTab"][data-v="inv"] small')) || inventory,
       chests: boxes && !boxes.includes(null) ? boxes.reduce((sum, n) => sum + n, 0) : null,

@@ -7,7 +7,7 @@
   "main": "manual.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test ../tests/updates.test.cjs && node ../tests/manual-desktop.cjs",
+    "test": "node --test ../tests/updates.test.cjs ../tests/farm.test.cjs && node ../tests/manual-desktop.cjs",
     "release:win": "node build-updater.cjs && electron-builder --win portable --x64 --publish never && tar.exe -a -cf dist/Valor-HUB-Windows-x64.zip -C dist \"Valor HUB.exe\""
   },
   "devDependencies": {
@@ -19,6 +19,9 @@
     "appId": "com.ghotality.valorhub",
     "files": [
       "manual.js",
+      "farm.js",
+      "simulator.js",
+      "farm.css",
       "updates.js",
       "manual.html",
       "manual.css",

@@ -6,9 +6,11 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Valor HUB</title>
   <link rel="stylesheet" href="manual.css">
+  <link rel="stylesheet" href="farm.css">
 </head>
 <body data-mode="hub">
   <svg class="symbols" aria-hidden="true">
+    <symbol id="farm-xp" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 10-13h-8z" fill="#57b4ff" stroke="#227bdd"/></symbol>
     <symbol id="gift" viewBox="0 0 24 24">
       <rect x="2" y="8" width="20" height="5" rx="1.5"/><path d="M4 13v8h16v-8M12 8v13M12 8C11 1 5 1 5 5c0 3 4 3 7 3Zm0 0c1-7 7-7 7-3 0 3-4 3-7 3Z"/>
     </symbol>
@@ -52,6 +54,10 @@
     </div>
   </header>
   <div id="hub-menu" popover aria-label="Menu do HUB">
+    <button id="open-farm" aria-haspopup="dialog" aria-controls="farm">
+      <img src="../icons/menu/peak.svg" alt="">
+      <span>Melhor fase de farm<small>Compare XP, ouro e baús por hora</small></span>
+    </button>
     <button id="codes" aria-haspopup="dialog" aria-controls="redeem">
       <img src="../icons/menu/gift.svg" alt="">
       <span>Resgatar códigos<small>Use um código em todas as contas em jogo</small></span>
@@ -61,6 +67,40 @@
       <span>Atualizações<small id="menu-version"></small></span>
     </button>
   </div>
+  <dialog id="farm" aria-labelledby="farm-title">
+    <div class="dialog-title">
+      <img src="../icons/valor-hub-red.png" alt="">
+      <h2 id="farm-title">Melhor fase de farm</h2>
+      <button id="farm-refresh" title="Recalcular esta conta"><svg><use href="#refresh"/></svg>Recalcular</button>
+      <button id="farm-close" aria-label="Fechar"><svg><use href="#cross"/></svg></button>
+    </div>
+    <div id="farm-accounts" role="group" aria-label="Conta"></div>
+    <div id="farm-choices" role="group" aria-label="Recurso"></div>
+    <p id="farm-empty" aria-live="polite"></p>
+    <progress id="farm-progress" aria-label="Fases simuladas" hidden></progress>
+    <div id="farm-result" hidden>
+      <div class="farm-place">
+        <strong><img src="../icons/menu/goldstar.svg" alt=""><span id="farm-badge"></span></strong>
+        <h3 id="farm-world"></h3>
+        <div id="farm-stage"></div>
+        <b id="farm-rate"></b>
+      </div>
+      <button id="farm-go" aria-describedby="farm-note" disabled>
+        <img src="../icons/menu/blades.svg" alt=""><span></span>
+      </button>
+      <div class="farm-heading"><b>Rendimento por hora</b><i></i><small id="farm-source"></small></div>
+      <table aria-label="Comparação de ganhos por hora">
+        <thead><tr><th>Recurso</th><th id="farm-current"></th><th id="farm-suggested"></th><th>Diferença</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="farm-reason">
+        <img src="../icons/menu/peak.svg" alt="">
+        <div><strong id="farm-summary"></strong><p id="farm-trade"></p></div>
+      </div>
+      <p id="farm-note"></p>
+    </div>
+    <p id="farm-status" aria-live="polite"></p>
+  </dialog>
   <dialog id="updates" aria-labelledby="updates-title">
     <div class="dialog-title">
       <img src="../icons/valor-hub-red.png" alt="">
