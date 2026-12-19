@@ -382,7 +382,9 @@ boss_w01: Object.assign({"cell":[1,1],"hit":1}, { strip: "" })
       await click("#open-updates");
       await preview("updates-" + width + ".png");
       await click("#updates-close");
-      const simulated = { auto: true, current: require("../app/package.json").version, phase: "ready", version: "1.1.1" };
+      const current = require("../app/package.json").version;
+      const version = current.replace(/\d+$/, patch => String(Number(patch) + 1));
+      const simulated = { auto: true, current, phase: "ready", version };
       win.webContents.send("hub:update-state", simulated);
       await wait("aviso da versão pronta", () => run("!document.querySelector('#update-ready').hidden"));
       assert.ok(await run(`(() => {
