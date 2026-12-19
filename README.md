@@ -22,10 +22,13 @@
   <a href="https://discord.gg/Vjaws9aVH2">Discord</a>
 </p>
 
-[![Painel do Valor HUB com quatro contas, heróis em pixel art, níveis, poder, fase da campanha e ganhos por hora](docs/valor-hub.png)](docs/valor-hub.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/valor-hub-escuro.png">
+  <img src="docs/valor-hub.png" alt="Quatro contas no Valor HUB com heróis em pixel art, níveis, poder, campanha e ganhos por hora">
+</picture>
 
 <p align="center">
-  <sub>Prévia com equipes e valores de exemplo. Clique na imagem para ampliar.</sub>
+  <sub>Equipes e valores de exemplo · <a href="docs/valor-hub.png">Tema claro</a> · <a href="docs/valor-hub-escuro.png">Tema escuro</a></sub>
 </p>
 
 ## Como instalar
@@ -47,7 +50,9 @@ O HUB abre as quatro abas ao iniciar. Na primeira vez, clique em **Entrar** e fa
 | --- | --- |
 | Jogar em uma conta | Clique na linha da conta, em **Ver conta** ou na aba correspondente. |
 | Comparar as quatro contas | Clique em **HUB**. As páginas continuam abertas em segundo plano. |
-| Resgatar um código | No **HUB**, clique no presente ao lado do Discord, digite um código e clique em **Resgatar**. Confira o resultado de cada conta em jogo e retire os prêmios no Correio. |
+| Trocar o tema | Clique na lua ou no sol ao lado do Discord. O HUB lembra sua escolha ao reabrir. |
+| Resgatar um código | Abra **Menu → Resgatar códigos**, digite um código e clique em **Resgatar**. Confira o resultado de cada conta em jogo e retire os prêmios no Correio. |
+| Atualizar o HUB | Abra **Menu → Atualizações** para ver a versão instalada, verificar se há novidades ou mudar a preferência de download. |
 | Recarregar uma página | Clique na seta circular **↻** da conta desejada. |
 | Fechar uma conta | Clique no **×** da linha. Use **Reabrir conta** para voltar ao mesmo perfil. |
 | Acompanhar as novidades | Clique em **Discord** no canto superior direito do HUB para entrar na comunidade. |
@@ -61,7 +66,7 @@ O painel consulta os dados disponíveis a cada dois segundos. Você pode ver em 
 
 | No painel | O que mostra |
 | --- | --- |
-| 👑 **Rei e equipe** | Nível do rei, poder total e heróis em campo. O raio ⚡ ao lado do nível de cada herói indica o poder individual. |
+| 👑 **Rei e equipe** | O nível do rei fica junto ao perfil. Nos cartões dos heróis, a faixa lateral indica a raridade e o raio ⚡ identifica o poder individual. |
 | 🗺️ **Atividade** | Batalha atual. Na campanha, inclui mundo, dificuldade e fase. |
 | 📈 **XP/h e Ouro/h** | Estimativas de experiência e ouro de combate por hora. Compras e vendas ficam fora do cálculo. |
 | 💎 **Recursos** | Ouro, diamantes, fragmentos e espaço ocupado no inventário. |
@@ -104,7 +109,13 @@ Os perfis ficam no diretório de dados do aplicativo no seu computador, fora da 
 <details>
 <summary><strong>Como atualizo o HUB?</strong></summary>
 
-Feche o HUB, baixe a versão mais recente e extraia o ZIP. Substitua o **Valor HUB.exe** antigo pelo novo. No mesmo usuário do Windows, o HUB volta a usar os quatro perfis salvos. Se o jogo expirar uma sessão, entre novamente naquela conta.
+A **atualização automática** vem ligada. Ao abrir e a cada 30 minutos, o HUB procura uma versão estável nova no GitHub e baixa o ZIP em segundo plano. Quando estiver pronto, aparece um aviso no painel. Você pode continuar jogando.
+
+Para instalar, abra **Menu → Atualizações** e clique em **Reiniciar e atualizar**. O HUB troca o executável e abre novamente com os mesmos perfis. Fechar a janela normalmente não instala a atualização.
+
+Se preferir, desative a opção e use **Verificar atualizações** e **Baixar atualização** quando quiser.
+
+**Ainda está na v1.0.2 ou em uma versão anterior?** Faça a primeira atualização manualmente. Feche o HUB, [baixe o ZIP mais recente](https://github.com/ghotality/valor-hub/releases/latest/download/Valor-HUB-Windows-x64.zip) e extraia o novo **Valor HUB.exe** no lugar do antigo. Use a mesma conta do Windows para manter os perfis. Se o jogo expirar uma sessão, entre novamente naquela conta.
 
 </details>
 

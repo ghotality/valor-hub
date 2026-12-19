@@ -33,8 +33,9 @@
       <button id="hub" data-action="hub">HUB</button>
     </nav>
     <div class="tools">
-      <button id="codes" aria-haspopup="dialog" aria-controls="redeem" title="Resgatar códigos" aria-label="Resgatar códigos">
-        <svg aria-hidden="true"><use href="#gift"/></svg><span>Resgatar códigos</span>
+      <button id="update-ready" hidden aria-haspopup="dialog" aria-controls="updates">Atualização pronta</button>
+      <button id="open-menu" popovertarget="hub-menu" aria-label="Menu">
+        <img src="../icons/valor-hub-red.png" alt=""><span>Menu</span>
       </button>
       <button id="discord" data-action="discord" title="Entre no nosso Discord para acompanhar as novidades do HUB" aria-label="Entre no nosso Discord para acompanhar as novidades do HUB">
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -42,10 +43,45 @@
         </svg>
         Discord
       </button>
+      <button id="theme" aria-label="Ativar modo escuro" title="Ativar modo escuro">
+        <svg class="moon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z" fill="#dee6fd"/></svg>
+        <svg class="sun" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+      </button>
       <button id="reload" data-action="reload" title="Recarregar esta conta"><svg><use href="#refresh"/></svg></button>
       <button id="close" data-action="close" title="Fechar esta conta"><svg><use href="#cross"/></svg></button>
     </div>
   </header>
+  <div id="hub-menu" popover aria-label="Menu do HUB">
+    <button id="codes" aria-haspopup="dialog" aria-controls="redeem">
+      <img src="../icons/menu/gift.svg" alt="">
+      <span>Resgatar códigos<small>Use um código em todas as contas em jogo</small></span>
+    </button>
+    <button id="open-updates" aria-haspopup="dialog" aria-controls="updates">
+      <img src="../icons/menu/download.svg" alt="">
+      <span>Atualizações<small id="menu-version"></small></span>
+    </button>
+  </div>
+  <dialog id="updates" aria-labelledby="updates-title">
+    <div class="dialog-title">
+      <img src="../icons/valor-hub-red.png" alt="">
+      <h2 id="updates-title">Atualizações</h2>
+      <button id="updates-close" aria-label="Fechar"><svg><use href="#cross"/></svg></button>
+    </div>
+    <div class="update-version">Valor HUB<span id="installed"></span></div>
+    <label class="auto-setting">
+      <span>Atualização automática<small>Baixar novas versões em segundo plano</small></span>
+      <input type="checkbox" id="auto-update" role="switch" checked>
+    </label>
+    <div class="update-status">
+      <img src="../icons/menu/download.svg" alt="">
+      <div>
+        <p id="update-message" aria-live="polite"></p>
+        <progress id="download-progress" max="100" hidden></progress>
+        <p id="update-hint">O HUB só reinicia quando você clicar em “Reiniciar e atualizar”.</p>
+      </div>
+    </div>
+    <button id="update-action" disabled><svg aria-hidden="true"><use href="#refresh"/></svg><span>Verificar atualizações</span></button>
+  </dialog>
   <main id="workspace" aria-label="Contas"></main>
   <dialog id="redeem" aria-labelledby="redeem-title" aria-describedby="redeem-hint">
     <form id="redeem-form">
@@ -64,11 +100,12 @@
   </dialog>
   <template id="row">
     <section>
+      <div class="identity">
+        <i class="hero" aria-hidden="true"></i>
+        <h2></h2><span role="status"></span>
+        <strong class="king" title="Nível do rei"><svg aria-hidden="true"><use href="#crown"/></svg>Rei <span></span></strong>
+      </div>
       <div class="summary">
-        <div class="identity">
-          <i class="hero" aria-hidden="true"></i>
-          <div><h2></h2><span role="status"></span></div>
-        </div>
         <dl></dl>
         <div class="actions">
           <button data-action="reload" title="Recarregar"><svg><use href="#refresh"/></svg></button>
@@ -77,8 +114,7 @@
         </div>
       </div>
       <div class="activity">
-        <strong class="king" title="Nível do rei"><svg aria-hidden="true"><use href="#crown"/></svg>Rei <span></span></strong>
-        <strong class="mode"></strong>
+        <strong class="mode"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3 18 5-9 4 7 4-6 5 8H3ZM16 10V3l5 2-5 2"/></svg><span></span></strong>
         <span class="stage"></span>
         <span class="xp">XP/h <b></b></span>
         <span class="gold-rate">Ouro/h <b></b></span>

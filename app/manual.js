@@ -3,6 +3,7 @@ const { app, BrowserWindow, WebContentsView, ipcMain, screen, shell, dialog } = 
 const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
+const { createUpdater } = require("./updates");
 
 const GAME = "https://valoridle.com.br/";
 const DISCORD = "https://discord.gg/Vjaws9aVH2";
@@ -148,6 +149,22 @@ function createHub() {
   function fromPanel(event) {
     return event.sender === panel && event.senderFrame === panel.mainFrame && panel.getURL() === HOME;
   }
+  const target = process.env.PORTABLE_EXECUTABLE_FILE;
+  const portable = app.isPackaged && process.platform === "win32" && process.arch === "x64" &&
+    target && path.isAbsolute(target) && /\.exe$/i.test(target);
+  const updater = createUpdater({
+    current: require("./package.json").version,
+    folder: path.join(app.getPath("userData"), "hub-updates"),
+    portable: portable && { target, helper: path.join(process.resourcesPath, "ValorUpdate.exe") },
+    notify: state => {
+      if (!panel.isDestroyed()) panel.send("hub:update-state", state);
+    },
+    quit: () => app.quit(),
+  });
+  panel.ipc.on("hub:update", (event, command, value) => {
+    if (fromPanel(event) && selection === "hub") updater.action(command, value);
+  });
+  panel.on("did-finish-load", () => updater.start());
   let requestId = 0;
   ipcMain.handle("hub:redeem", (event, slot, code) => {
     if (!fromPanel(event) || selection !== "hub" || typeof code !== "string" ||
@@ -201,6 +218,7 @@ function createHub() {
   panel.once("did-finish-load", () => SLOTS.forEach(open));
   panel.on("did-finish-load", update);
   win.on("closed", () => {
+    updater.stop();
     for (const slot of accounts.keys()) close(slot);
     app.quit();
   });

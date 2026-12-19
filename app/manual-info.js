@@ -5,8 +5,38 @@ if (window.top === window && location.origin === "https://valoridle.com.br") {
   const text = element => element?.textContent.trim().slice(0, 48) || "";
   const number = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
   const fmt = value => number(value)?.toLocaleString("pt-BR");
-  const names = ["Isa", "Mirelle", "Raga", "Rey", "Aeron", "Brax", "Kael", "Thorum",
-    "Elyon", "Seraphine", "Corrupt", "Karen", "Koda", "Naja"];
+  // Na ordem dos índices do save. A chave da arte nem sempre é o nome exibido.
+  const artKeys = new Map([
+    ["Isa", "lotus"], ["Mirelle", "ramos"], ["Raga", "brisa"], ["Rey", "vespera"],
+    ["Aeron", "faisca"], ["Brax", "bastiao"], ["Kael", "abalo"], ["Thorum", "mare"],
+    ["Elyon", "vigia"], ["Seraphine", "torque"], ["Corrupt", "corrupt"], ["Karen", "karen"],
+    ["Koda", "koda"], ["Naja", "naja"], ["Ellie", "ellie"], ["Zora", "zora"],
+  ]);
+  const names = [...artKeys.keys()];
+  const figures = new Map();
+  let checkedArt = false;
+
+  // O card novo mostra só o rosto. Leia uma vez as figuras estáticas já
+  // carregadas pelo jogo, sem executar scripts nem buscar arquivos externos.
+  function readFigures() {
+    if (checkedArt) return;
+    checkedArt = true;
+    for (const script of document.scripts) {
+      if (script.src) continue;
+      const source = script.textContent;
+      const start = source.search(/\bconst\s+CUSTOM_ART\s*=\s*\{/);
+      if (start < 0) continue;
+      const end = source.slice(start).search(/^[ \t]*};/m);
+      if (end < 0) continue;
+      const catalog = source.slice(start, start + end);
+      const entries = catalog.split(/^[ \t]+(\w+):\s*\{/m);
+      for (let i = 1; i < entries.length; i += 2) {
+        const src = entries[i + 1].match(/\bportrait:\s*['"](data:image\/(?:webp|png);base64,[A-Za-z0-9+/=]{1,64000})['"]/);
+        if (src) figures.set(entries[i], src[1]);
+      }
+      break;
+    }
+  }
 
   // O inventário só aparece no DOM ao abrir Itens. Leia o save do próprio jogo
   // nesta partição. Se houver mais de um candidato, não misture perfis.
@@ -31,14 +61,16 @@ if (window.top === window && location.origin === "https://valoridle.com.br") {
     return game.party.filter(Boolean).slice(0, 5).map(id => {
       const hero = game.heroes.find(h => h?.id === id);
       if (!hero) return null;
-      return { name: names[hero.a] || "Herói", lv: number(hero.lv), rarity: number(hero.r), power: fmt(hero.power) };
+      const name = names[hero.a] || "Herói";
+      return { name, icon: figures.get(artKeys.get(name)), lv: number(hero.lv), rarity: number(hero.r), power: fmt(hero.power) };
     }).filter(Boolean);
   }
 
   function hero(card) {
-    const src = card.querySelector(".pc-port img")?.src || "";
+    const name = text(card.querySelector(".pc-name"));
+    const src = figures.get(artKeys.get(name)) || card.querySelector(".pc-port img")?.src || "";
     return {
-      name: text(card.querySelector(".pc-name")),
+      name,
       lv: text(card.querySelector(".plvn")) || card.dataset.lv,
       power: text(card.querySelector(".ppwn")) || card.title.match(/Poder\s*:?\s*(\d[\d.,]*[A-Za-z]*)/i)?.[1],
       rarity: card.className.match(/\br(\d)\b/)?.[1],
@@ -149,6 +181,7 @@ if (window.top === window && location.origin === "https://valoridle.com.br") {
     if (live) entryPending = false;
     const save = savedGame(nick, cards.map(card => card.dataset.pid).filter(Boolean));
     if (!live && !save) return null;
+    if (live) readFigures();
     const inventory = save && number(save.invCap) != null ? save.items.length + "/" + save.invCap : "";
     if (!live) {
       const boxes = save.chests && Object.values(save.chests);

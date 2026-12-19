@@ -51,7 +51,7 @@ if (!process.versions.electron) {
     const cards = party.map((pid, i) => {
       const hero = portraitFor(portraits, n, i);
       return `<div class="pcard r${(i + n) % 5 + 2}" data-pid="${pid}" data-lv="${34 + 4 * n - i}" title="Poder 6,2K · Vida 120">
-        <span class="pc-port"><img src="${hero.src}"></span>
+        <span class="pc-port"><img src="${hero.name === "Isa" ? portraits[1].src : hero.src}"></span>
         <span class="pc-name">${hero.name}</span>${i === 1 && n === 1 ? "" : '<span class="ppwn">' + (4+n+i) + ',2K</span>'}</div>`;
     });
     const [stage, mode, rate] = battles[n - 1];
@@ -76,6 +76,11 @@ if (!process.versions.electron) {
         <button data-act="trayOpenD" title="Baús de masmorra: 2 para abrir"></button>
         <button class="tr-egg" title="Ovo Comum: 7 para abrir."></button></div>
       <script>
+        // O card da Isa traz um rosto diferente da figura de corpo inteiro.
+        const CUSTOM_ART = {
+          lotus: { portrait: '${portraits[0].src}' },
+          ramos: { portrait: 'https://invalid.example/ignorar.png' },
+        };
         localStorage.setItem('valor-idle-save-v1:teste', JSON.stringify({
           stats:{ goldRate: ${n * 12.5} }, rei:{lv:${n + 17}},
           prof:{nick:${JSON.stringify(nick)}}, items:[{},{}], invCap:200, party:${JSON.stringify(party)}
@@ -123,7 +128,7 @@ if (!process.versions.electron) {
     app.on("session-created", blockNetwork);
     // A folha de personagens do próprio Hub fornece retratos para os perfis fictícios.
     const sheet = nativeImage.createFromPath(path.join(__dirname, "../icons/launch-party.png"));
-    const portraits = ["Cavaleiro", "Feiticeira", "Arqueira", "Bárbaro"].map((name, i) => ({
+    const portraits = ["Isa", "Feiticeira", "Arqueira", "Mirelle"].map((name, i) => ({
       name, src: sheet.crop({ x: [40, 580, 1120, 1650][i], y: 65, width: 480, height: 480 })
         .resize({ width: 48, height: 48 }).toDataURL(),
     }));
@@ -197,6 +202,15 @@ if (!process.versions.electron) {
     assert.deepEqual(links, ["https://discord.gg/Vjaws9aVH2"]);
     assert.ok(idle());
     assert.deepEqual(loads, [1, 1, 1, 1]);
+    await click("#open-menu");
+    await click("#open-updates");
+    assert.ok(await run("document.querySelector('#updates').open && document.querySelector('#auto-update').checked"));
+    await click("#auto-update");
+    const prefs = path.join(process.env.HUB_TEST_PROFILE, "hub-updates", "updates.json");
+    await wait("desativar atualização automática", () => fs.existsSync(prefs) && !JSON.parse(fs.readFileSync(prefs)).auto);
+    await click("#auto-update");
+    await wait("reativar atualização automática", () => JSON.parse(fs.readFileSync(prefs)).auto);
+    await click("#updates-close");
     const contents = slots.map(n => view(n).webContents);
     const eachPage = code => Promise.all(contents.map(wc => wc.executeJavaScript(code)));
     const fillCode = value => run(`{
@@ -277,13 +291,40 @@ if (!process.versions.electron) {
       assert.equal(await run(`document.querySelectorAll('.member .hero-power use[href="#power"]').length`), 17);
       assert.ok(await run(`Array.from(document.querySelectorAll('.stage,.member small')).every(e => e.scrollWidth <= e.clientWidth)`));
       await preview("hub-" + width + ".png");
-      await click("#codes");
+      await click("#theme");
+      assert.ok(await run("document.body.classList.contains('dark') && localStorage.getItem('hub-theme') === 'dark'"));
+      assert.ok(await run("Array.from(document.querySelectorAll('.member,.identity')).every(e => e.scrollHeight <= e.clientHeight)"));
+      await preview("escuro-" + width + ".png");
+      await click("#open-menu");
       assert.ok(await run(`(() => {
         const codes = document.querySelector('#codes').getBoundingClientRect();
-        const dialog = document.querySelector('#redeem');
-        return dialog.open && dialog.scrollHeight <= dialog.clientHeight && codes.width > 0 &&
-          codes.left > document.querySelector('#tabs').getBoundingClientRect().right;
+        const menu = document.querySelector('#open-menu').getBoundingClientRect();
+        return codes.width > 0 && menu.left > document.querySelector('#tabs').getBoundingClientRect().right &&
+          codes.right <= innerWidth && codes.top > 54;
       })()`));
+      await preview("menu-" + width + ".png");
+      await click("#open-updates");
+      await preview("updates-" + width + ".png");
+      await click("#updates-close");
+      const simulated = { auto: true, current: require("../app/package.json").version, phase: "ready", version: "1.1.1" };
+      win.webContents.send("hub:update-state", simulated);
+      await wait("aviso da versão pronta", () => run("!document.querySelector('#update-ready').hidden"));
+      assert.ok(await run(`(() => {
+        const tabs = document.querySelector("#tabs").getBoundingClientRect();
+        const notice = document.querySelector("#update-ready").getBoundingClientRect();
+        return notice.left > tabs.right && notice.bottom <= 54;
+      })()`));
+      await click("#update-ready");
+      assert.equal(await run("document.querySelector('#update-action').textContent.trim()"), "Reiniciar e atualizar");
+      await preview("pronta-" + width + ".png");
+      await click("#updates-close");
+      await click("#theme");
+      assert.ok(await run("!document.body.classList.contains('dark') && localStorage.getItem('hub-theme') === 'light'"));
+      assert.ok(idle());
+      win.webContents.send("hub:update-state", { ...simulated, phase: "current" });
+      await click("#open-menu");
+      await click("#codes");
+      assert.ok(await run("document.querySelector('#redeem').open"));
       await preview("codigos-" + width + ".png");
       await fillCode("TESTE2026");
       await preview("resgatar-" + width + ".png");

@@ -1,14 +1,14 @@
 {
   "name": "valor-hub",
   "productName": "Valor HUB",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "Valor HUB — painel para quatro contas de Valor Idle",
   "private": true,
   "main": "manual.js",
   "scripts": {
     "start": "electron .",
-    "test": "node ../tests/manual-desktop.cjs",
-    "release:win": "electron-builder --win portable --x64 --publish never && tar.exe -a -cf dist/Valor-HUB-Windows-x64.zip -C dist \"Valor HUB.exe\""
+    "test": "node --test ../tests/updates.test.cjs && node ../tests/manual-desktop.cjs",
+    "release:win": "node build-updater.cjs && electron-builder --win portable --x64 --publish never && tar.exe -a -cf dist/Valor-HUB-Windows-x64.zip -C dist \"Valor HUB.exe\""
   },
   "devDependencies": {
     "electron": "45.8.2",
@@ -19,6 +19,7 @@
     "appId": "com.ghotality.valorhub",
     "files": [
       "manual.js",
+      "updates.js",
       "manual.html",
       "manual.css",
       "manual-info.js",
@@ -26,10 +27,16 @@
     ],
     "extraResources": [
       {
+        "from": "dist/ValorUpdate.exe",
+        "to": "ValorUpdate.exe"
+      },
+      {
         "from": "../icons",
         "to": "icons",
         "filter": [
           "valor-hub-red.png",
+          "menu/*.svg",
+          "vale-noturno.png",
           "launch-party.png",
           "zen-bg.jpg"
         ]

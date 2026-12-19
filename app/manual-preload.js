@@ -3,12 +3,25 @@ const { ipcRenderer } = require("electron");
 
 window.addEventListener("DOMContentLoaded", () => {
   const $ = selector => document.querySelector(selector);
+  const theme = $("#theme");
+  function applyTheme(dark) {
+    document.body.classList.toggle("dark", dark);
+    theme.title = dark ? "Ativar modo claro" : "Ativar modo escuro";
+    theme.setAttribute("aria-label", theme.title);
+  }
+  try { applyTheme(localStorage.getItem("hub-theme") === "dark"); } catch { applyTheme(false); }
+  theme.addEventListener("click", () => {
+    const dark = !document.body.classList.contains("dark");
+    applyTheme(dark);
+    try { localStorage.setItem("hub-theme", dark ? "dark" : "light"); } catch { /* Armazenamento indisponível. */ }
+  });
   const labels = {
     closed: "Página fechada", loading: "Carregando…", open: "Fora do jogo", error: "Falha ao carregar",
   };
   const stats = { power: "Poder", gold: "Ouro", dia: "Diamantes", frag: "Fragmentos",
     inventory: "Inventário", chests: "Baús", eggs: "Ovos" };
-  function showInfo({ row, slot }, info) {
+  function showInfo(entry, info) {
+    const { row, slot } = entry;
     const name = row.querySelector("h2");
     name.textContent = info?.nick || "Conta #" + slot;
     name.title = name.textContent;
@@ -17,8 +30,9 @@ window.addEventListener("DOMContentLoaded", () => {
       "#" + slot + (info.saved ? " · Save local" : " · Em jogo");
     const activity = info?.activity;
     row.querySelector(".activity").hidden = !info;
+    row.querySelector(".king").hidden = !info;
     row.querySelector(".king span").textContent = info?.king ?? "—";
-    row.querySelector(".mode").textContent = activity?.mode || "Aguardando batalha";
+    row.querySelector(".mode span").textContent = activity?.mode || "Aguardando batalha";
     const stage = row.querySelector(".stage");
     stage.title = stage.textContent = activity?.detail || "";
     const xp = row.querySelector(".xp");
@@ -36,6 +50,10 @@ window.addEventListener("DOMContentLoaded", () => {
         stats[key] + " · " + value.textContent;
     }
     const party = row.querySelector(".party");
+    const key = info ? JSON.stringify(info.party || []) : "";
+    if (key === entry.partyKey) return;
+    entry.partyKey = key;
+    row.toggleAttribute("data-profile", !!info);
     party.replaceChildren();
     for (const hero of info?.party || []) {
       const member = document.createElement("div");
@@ -83,6 +101,63 @@ window.addEventListener("DOMContentLoaded", () => {
   });
 
   let selection = "hub";
+  const menu = $("#hub-menu"), updates = $("#updates"), auto = $("#auto-update");
+  const updateAction = $("#update-action"), ready = $("#update-ready");
+  let updateState;
+  menu.addEventListener("toggle", () => {
+    const label = menu.matches(":popover-open") ? "Fechar" : "Menu";
+    $("#open-menu span").textContent = label;
+    $("#open-menu").setAttribute("aria-label", label);
+  });
+  function showUpdates() {
+    menu.hidePopover();
+    updates.showModal();
+  }
+  $("#open-updates").addEventListener("click", showUpdates);
+  ready.addEventListener("click", showUpdates);
+  $("#updates-close").addEventListener("click", () => updates.close());
+  auto.addEventListener("change", () => ipcRenderer.send("hub:update", "auto", auto.checked));
+  updateAction.addEventListener("click", event => {
+    if (!updateState || updateAction.disabled) return;
+    const { phase, version } = updateState;
+    if (phase === "ready" && (!event.isTrusted || event.detail > 1 || !updates.open)) return;
+    updateAction.disabled = true;
+    ipcRenderer.send("hub:update", phase === "ready" ? "install" :
+      phase === "available" ? "download" : "check", version);
+  });
+  ipcRenderer.on("hub:update-state", (_event, state) => {
+    updateState = state;
+    const { current, phase, version, percent } = state;
+    const pending = phase === "ready";
+    auto.checked = state.auto;
+    auto.disabled = phase === "installing";
+    ready.hidden = !pending;
+    if (pending) ready.textContent = "v" + version + " pronta";
+    $("#installed").textContent = "v" + current;
+    $("#menu-version").textContent = pending ? "v" + version + " pronta para instalar" :
+      "v" + current + " · Atualização automática " + (state.auto ? "ativada" : "desativada");
+    const messages = {
+      idle: "Verifique se há uma nova versão.",
+      checking: "Procurando atualizações…",
+      current: "Seu HUB está atualizado.",
+      available: "A versão " + version + " está disponível.",
+      development: "A versão " + version + " está disponível no ZIP para Windows.",
+      downloading: "Baixando v" + version + " · " + percent + "%",
+      ready: "A versão " + version + " está pronta para instalar.",
+      installing: "Preparando a instalação…",
+      error: "Não foi possível verificar ou baixar a atualização. Tente novamente.",
+      installError: "Não foi possível instalar. Verifique o espaço e a permissão de escrita na pasta do HUB.",
+    };
+    $("#update-message").textContent = state.settingError ?
+      "Não foi possível salvar a preferência." : messages[phase];
+    $("#download-progress").hidden = phase !== "downloading";
+    $("#download-progress").value = percent || 0;
+    updateAction.disabled = ["installing", "downloading", "checking"].includes(phase);
+    updateAction.querySelector("span").textContent = ({
+      ready: "Reiniciar e atualizar", installing: "Preparando…", checking: "Verificando…",
+      available: "Baixar atualização", downloading: "Baixando…",
+    })[phase] || "Verificar atualizações";
+  });
   const dialog = $("#redeem"), input = $("#code"), submit = $("#redeem-all");
   const replies = {
     success: "Aceito · Confira o Correio", used: "Já resgatado", invalid: "Código inválido",
@@ -121,6 +196,7 @@ window.addEventListener("DOMContentLoaded", () => {
     }
   }
   $("#codes").addEventListener("click", () => {
+    menu.hidePopover();
     input.value = "";
     completed = false;
     dialog.showModal();
@@ -184,12 +260,14 @@ window.addEventListener("DOMContentLoaded", () => {
   });
   ipcRenderer.on("hub:state", (_event, data) => {
     selection = data.selection;
+    if (selection !== "hub") menu.hidePopover();
     const count = data.connected.length;
     document.body.dataset.mode = selection === "hub" ? "hub" : "focus";
     $("#hub").setAttribute("aria-pressed", selection === "hub");
     $("#count").textContent = count + " / 4";
     $("#count").title = count === 1 ? "1 conta em jogo" : count + " contas em jogo";
-    for (const { slot, tab, row } of rows) {
+    for (const entry of rows) {
+      const { slot, tab, row } = entry;
       const state = data.states[slot - 1];
       const closed = state === "closed";
       const inGame = data.connected.includes(slot);
@@ -200,7 +278,7 @@ window.addEventListener("DOMContentLoaded", () => {
       tab.setAttribute("aria-pressed", selection === slot);
       tab.title = "Conta " + slot + " · " + (inGame ? "Em jogo" : labels[state]);
       row.hidden = selection !== "hub" && selection !== slot;
-      if (changed) showInfo({ row, slot }, null);
+      if (changed) showInfo(entry, null);
       for (const button of row.querySelectorAll("button[title]")) button.hidden = closed;
       const action = row.querySelector(".primary");
       action.dataset.action = closed ? "reopen" : state === "error" ? "reload" : "focus";
