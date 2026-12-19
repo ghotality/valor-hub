@@ -1,5 +1,6 @@
 // Smoke offline do Valor HUB manual. --preview salva a lista com e sem os perfis fictícios.
 const assert = require("node:assert/strict");
+const { once } = require("node:events");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -481,6 +482,12 @@ if (!process.versions.electron) {
     assert.deepEqual(tower.slice(2), ["—", "—"]);
     await click('#tabs [data-slot="2"]');
     await mode("focus");
+    const blocked = once(contents[1], "will-navigate");
+    await contents[1].executeJavaScript('setTimeout(() => location.href = "https://example.invalid/", 0)');
+    const [navigation] = await blocked;
+    assert.equal(navigation.defaultPrevented, true);
+    assert.equal(contents[1].getURL(), game);
+    assert.equal(view(2).getVisible(), true);
     assert.deepEqual(loads, [1, 3, 1, 1]);
     await click("#reload");
     await wait("recarga da segunda conta", () => loads[1] === 4 && loaded(2) && view(2).getVisible());

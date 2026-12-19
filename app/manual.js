@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { createUpdater } = require("./updates");
+const { restrictAccountNavigation } = require("./account-navigation.cjs");
 
 const GAME = "https://valoridle.com.br/";
 const DISCORD = "https://discord.gg/Vjaws9aVH2";
@@ -88,17 +89,8 @@ function createHub() {
     view.setBackgroundColor("#0c0d25");
     win.contentView.addChildView(view);
     // O provedor de login usa os mesmos cookies desta conta, inclusive em pop-ups.
-    wc.setWindowOpenHandler(({ url }) => {
-      if (!url.startsWith("https://") && url !== "about:blank") return { action: "deny" };
-      return {
-        action: "allow",
-        overrideBrowserWindowOptions: {
-          parent: win, width: 540, height: 720, autoHideMenuBar: true, webPreferences,
-        },
-      };
-    });
-    wc.on("will-navigate", event => {
-      if (!event.url.startsWith("https://")) event.preventDefault();
+    restrictAccountNavigation(wc, {
+      parent: win, width: 540, height: 720, autoHideMenuBar: true, webPreferences,
     });
     // A origem da mensagem determina a conta.
     wc.ipc.on("hub:info", (event, info) => {
@@ -119,9 +111,8 @@ function createHub() {
       account.inGame = false;
       update();
     }
-    wc.on("did-start-navigation", event => {
-      if (event.isMainFrame && !event.isSameDocument) status("loading");
-    });
+    // Uma navegação bloqueada deixa a página atual aberta.
+    wc.on("did-navigate", () => status("loading"));
     wc.on("dom-ready", () => {
       if (account.state !== "error") status("open");
     });
