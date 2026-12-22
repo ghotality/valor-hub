@@ -1,7 +1,7 @@
 {
   "name": "valor-hub",
   "productName": "Valor HUB",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Valor HUB — painel para quatro contas de Valor Idle",
   "private": true,
   "main": "manual.js",

@@ -16,6 +16,10 @@
 .dark #automations {
   --sheet: #212227; --sub: #c0c0c7; --inner: #191a1f; --fg: #f5f4f2; --line: #424349;
 }
+@media (max-height: 720px) {
+  #automations:has(#reserves[open]) { max-height: calc(100vh - 16px); overflow-y: auto; }
+  #automations:has(#reserves[open]) .option { padding: 9px 0; }
+}
 #automations::backdrop { background: #120b2052; backdrop-filter: blur(2px); }
 body:not(.dark) #automations .accounts button[aria-pressed=true] {
   background: #ffeaeb; color: #941628; box-shadow: inset 0 0 0 1px #cb4051, inset 0 -3px #b52334;
@@ -32,7 +36,13 @@ body:not(.dark) #automations .accounts button[aria-pressed=true] {
   .accounts button { height: 38px; border-radius: 4px; font-size: 13px; color: var(--sub); gap: 7px; }
   .accounts button:hover { background: #8881; color: var(--fg); }
   .option { display: grid; grid-template-columns: 36px 1fr 58px; align-items: start; gap: 14px; padding: 22px 0; text-align: left; width: 100%; cursor: pointer; font-weight: 400; }
-  .option+.option { border-top: 1px solid var(--line); }
+  .option~.option { border-top: 1px solid var(--line); }
+  #reserves { margin: -5px 0 12px; font-size: 13px; border-radius: 5px; background: var(--inner); }
+  #reserves summary { padding: 9px 12px; font-weight: 700; cursor: pointer; }
+  #reserve-count { float: right; color: var(--sub); font-weight: 500; }
+  #reserve-list { max-height: clamp(68px, 100vh - 620px, 155px); overflow-y: auto; padding: 0 12px; }
+  #reserve-list p { padding: 7px 0; border-top: 1px solid var(--line); line-height: 18px; }
+  #reserve-list small { display: block; color: var(--sub); font-size: 12px; }
   .option img { width: 36px; height: 36px; margin-top: 2px; }
   .option strong { font-weight: 700; font-size: 16px; line-height: 21px; letter-spacing: -.28px; }
   .vip { display: inline-block; margin-left: 4px; padding: 0 6px; font-size: 11px; letter-spacing: .5px; line-height: 17px; vertical-align: 2px; color: #652e0b; background: #ffda79; box-shadow: inset 0 -2px #d9912a; border-radius: 3px; }
@@ -50,8 +60,8 @@ body:not(.dark) #automations .accounts button[aria-pressed=true] {
   .close:hover { color: white; background: #d93243; }
   .close svg { stroke-width: 2.6; }
   .accounts button[aria-pressed=true] { background: #47262e; color: #ffebe5; box-shadow: inset 0 0 0 1px #bb4050,inset 0 -3px #ab273c; }
-  .option+.option { position: relative; }
-  .option+.option:before { content: ''; position: absolute; top: -4px; left: calc(50% - 4px); width: 8px; height: 8px; transform: rotate(45deg); background: #b7263d; box-shadow: 0 0 0 3px var(--sheet); }
+  .option~.option { position: relative; }
+  .option~.option:before { content: ''; position: absolute; top: -4px; left: calc(50% - 4px); width: 8px; height: 8px; transform: rotate(45deg); background: #b7263d; box-shadow: 0 0 0 3px var(--sheet); }
   #open-sale {
     margin: -10px 0 15px 50px; padding: 8px 10px 8px 12px; gap: 8px;
     background: color-mix(in srgb, var(--fg) 6%, var(--sheet)); border-radius: 7px;

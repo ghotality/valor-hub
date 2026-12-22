@@ -58,7 +58,7 @@ function createCampaign(c) {
   }
   const usablePet = p => !!p && !p.pn && !c.petBad?.(p);
   // Alocação única por pet, com uma máscara de vagas. Só a maior linha de XP conta.
-  async function petsFor(state, team, farm, cancelled) {
+  async function petsFor(state, team, farm, cancelled, pause = wait) {
     if (!state.pets || !team.length || team.length > 5) return team;
     const reserved = new Set(state.heroes.filter(h => h.ex || !team.some(x => x.id === h.id)).map(h => h.pt));
     if (team.some(h => h.pt && !usablePet(state.pets[h.pt]))) return team;
@@ -71,8 +71,8 @@ function createCampaign(c) {
     const dp = new Map([[0, { score: 0, ids: [] }]]);
     let last = performance.now();
     for (const [id, p] of pets) {
-      if (performance.now() - last >= 4) {
-        await wait();
+      if (performance.now() - last >= (pause === wait ? 4 : 2)) {
+        await pause();
         if (cancelled()) throw cancelledError;
         last = performance.now();
       }
@@ -193,7 +193,7 @@ function createCampaign(c) {
 
   // Duas passadas para considerar os bônus de conjunto. Em cada slot, distribua
   // cada item uma única vez. A máscara representa os heróis já atendidos.
-  async function equipPlan(state, team, cancelled) {
+  async function equipPlan(state, team, cancelled, pause = wait) {
     let last = performance.now();
     const items = c.itemMap();
     const locked = protectedItems(state);
@@ -217,8 +217,8 @@ function createCampaign(c) {
         plans[0] = { gain: 0, ids: [] };
         for (const it of pool) {
           // Uma única formação com inventário cheio já pode ocupar vários quadros.
-          if (performance.now() - last >= 4) {
-            await wait();
+          if (performance.now() - last >= (pause === wait ? 4 : 2)) {
+            await pause();
             if (cancelled()) throw cancelledError;
             last = performance.now();
           }
@@ -321,19 +321,19 @@ function createCampaign(c) {
   // O motor do próprio jogo simula as cópias. Ceda tempo entre lotes e
   // descarte decisões se a conta, a equipe ou o modo de jogo mudar.
   const cancelledError = Error("Simulação cancelada");
-  function trials(cancelled) {
+  function trials(cancelled, background) {
     let last = performance.now(), burst = 0;
     return async (team, stage, runs, seed) => {
       const snaps = snapshot(team);
       let wins = 0, time = 0, xp = 0, loss = 0, kills = 0, deaths = 0;
       const halves = [0, 0];
       for (let i = 0; i < runs; i++) {
-        if (performance.now() - last >= 4 || (lane && burst >= 8)) {
-          await wait();
+        if (performance.now() - last >= (background ? 2 : 4) || (background ? burst >= 6 : lane && burst >= 8)) {
+          await (background || wait)();
           burst = 0;
           last = performance.now();
         }
-        if (cancelled()) throw cancelledError;
+        if (!background && cancelled()) throw cancelledError;
         const fight = c.campSim(snaps, seed + i * 7919, stage);
         burst++;
         const seconds = fight.d ?? fight.t;
@@ -581,7 +581,7 @@ function createCampaign(c) {
     for (const next of target) {
       const h = state.heroes.find(x => x.id === next.id && x.a === next.a);
       if (!h || h.ex || !validPair(h, next.ab) || !validPair(h, h.ab) || h.r !== next.r) return false;
-      if (!state.party.includes(h.id) && !canTrain(state, h)) return false;
+      if (!state.party.includes(h.id)) return false;
       const row = { id: h.id, a: h.a };
       if (String(h.ab) !== String(next.ab)) row.skills = { before: h.ab.slice(), after: next.ab.slice() };
       if (next.pt) {
@@ -657,55 +657,109 @@ function createCampaign(c) {
     if (history.size > 32) history.delete(history.keys().next().value);
   }
 
-  function canTrain(state, h) {
-    return !h.ex && !h.pn && h.r >= 3 && agent(h) && !agent(h).pre && !state.party.includes(h.id) &&
-      !state.twt?.includes(h.id) && !state.presets?.some?.(p => (p?.party || p)?.includes?.(h.id)) &&
-      c.heroInUse && !c.heroInUse(h) && !Object.values(h.eq || {}).some(id => c.itemMap().get(id)?.pn);
-  }
-  function project(h, extra) {
-    let balance = (h.xp || 0) + extra, lv = h.lv;
-    for (let i = 0; i < 200; i++) {
-      const need = c.xpReq({ r: h.r, lv });
-      if (!(need > 0) || balance < need) break;
-      balance -= need;
-      lv++;
-    }
-    return { ...h, lv };
-  }
-  async function training(state, team, stage, simulate, cancelled) {
-    if (!c.xpReq || !c.heroInUse || team.some(h => !Number.isFinite(h.txp))) return null;
-    const pool = state.heroes.filter(h => canTrain(state, h) && !team.some(v => v.a === h.a));
-    if (!pool.length) return null;
-    // Uma vaga por vez. Preserve tanque, cura e o último DPS. O reserva usa
-    // o próprio equipamento, sem consumir recursos ou transferir experiência.
-    const free = team.filter(h => !["tank", "healer"].includes(role(h)) &&
-      (role(h) !== "dps" || team.filter(v => role(v) === "dps").length > 1) &&
-      !Object.values(h.eq).some(id => c.itemMap().get(id)?.pn));
-    if (!free.length) return null;
-    const extra = Math.max(10000, Math.floor(Math.max(...team.map(h => h.txp)) * .60));
-    const future = team.map(h => project(h, extra));
+  // A comparação nunca entrega uma formação ao jogo. Só chooseTeam, com os
+  // níveis reais, pode propor uma substituição. Uma análise por conta e ciclo.
+  let projection = null;
+  function compareReserves(state, party) {
+    const available = state.heroes.filter(h => !h.ex && agent(h) && !agent(h).pre &&
+      Number.isSafeInteger(h.lv) && h.lv > 0 && !party.some(p => p.id === h.id));
+    if (!available.length || party.length !== 5) { projection = null; return; }
     const boss = Math.floor(state.prog.max / 10) * 10 + 9;
-    const baseline = await simulate(future, boss, 12, 911);
-    const farm = await simulate(team, stage, 16, 427);
-    if (!farm.rate || farm.chance < .9) return null;
-    const top = pool.filter(h => ["dps","buffer","debuffer"].includes(role(h)))
-      .sort((a,b) => b.r - a.r || b.lv - a.lv).slice(0, 4);
-    let best;
-    for (const h of top) {
-      if (cancelled()) throw cancelledError;
-      const old = free.filter(v => role(v) === role(h) && v.lv > h.lv)
-        .sort((a,b) => a.r - b.r || a.lv - b.lv)[0];
-      if (!old) continue;
-      const reserve = preset([clone(h)], BOSS_SKILLS)[0];
-      const check = await simulate(future.map(v => v.id === old.id ? project(reserve, extra) : v), boss, 12, 911);
-      if (!check.wins || !consistent(check, baseline) ||
-          (check.wins < baseline.wins + 2 && check.rate < baseline.rate * 1.06)) continue;
-      const now = await simulate(team.map(v => v.id === old.id ? reserve : v), stage, 16, 427);
-      if (now.chance === 1 && now.rate >= farm.rate * .9 && (!best || check.wins > best.wins)) {
-        best = { team: now.team, rate: now.rate, wins: check.wins, training: true };
+    const key = JSON.stringify([keyOf(state), party.map(h => h.lv)]);
+    if (projection?.key === key) return;
+    const report = { boss, key, party: idKey(party), rows: [], total: available.length };
+    projection = report;
+    const group = party.map(clone);
+    const roster = available.map(clone);
+    const ref = Math.max(...group.concat(roster).map(h => h.lv));
+    const model = { ...state, heroes: state.heroes.map(h => ({...h, eq:{...h.eq}})), items: state.items.slice() };
+    const live = c.state();
+    const cancelled = () => projection !== report || !flags?.team || c.state() !== live ||
+      !live?.prog || Math.floor(live.prog.max / 10) * 10 + 9 !== boss ||
+      !group.every(h => live.party.includes(h.id)) || identity() !== owner;
+    // Deixe o farm, a revanche e os baús passarem na frente. Não mantenha
+    // tick() ocupado enquanto o motor testa a próxima cópia.
+    async function pause() {
+      if (lane) await wait();
+      else await new Promise(resolve => setTimeout(resolve, 0));
+      while (true) {
+        if (cancelled()) throw cancelledError;
+        if (!busy && inCampaign()) return;
+        await new Promise(resolve => setTimeout(resolve, busy ? 100 : 1000));
       }
     }
-    return best;
+    const simulate = trials(cancelled, pause);
+    async function optimize(lineup, index) {
+      const geared = await equipPlan(model, lineup.map(clone), cancelled, pause);
+      const team = await petsFor(model, geared, false, cancelled, pause);
+      const base = preset(team, BOSS_SKILLS);
+      const options = [base, team, ...skillChoices(base, "boss", boss)];
+      // Todos os pares válidos, inclusive quando a ordem das skills importa.
+      const h = base[index];
+      for (let a = 0; a < 5; a++) for (let b = 0; b < 5; b++) {
+        if (validPair(h, [a,b])) options.push(base.map((v,i) => i === index ? {...v, ab:[a,b]} : v));
+      }
+      const seen = new Set(), scores = [];
+      for (const option of options) {
+        const id = signature(option);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        scores.push(await simulate(option, boss, 3, 19337));
+      }
+      const finalists = [];
+      for (const row of scores.sort(rankBoss).slice(0, 2)) {
+        finalists.push(await simulate(row.team, boss, 12, 80677));
+      }
+      return finalists.sort(rankBoss)[0];
+    }
+    const beats = (a, b) => a.wins > 0 && consistent(a,b) &&
+      (a.wins > b.wins || (a.wins === b.wins && a.cost <= b.cost * .95));
+    async function run() {
+      await pause();
+      const normalized = group.map(h => ({ ...h, lv: ref }));
+      const replace = (team, index, who) => team.map((v,i) => i === index ? who : v);
+      const baselines = new Map();
+      const limit = ref + 20;
+      for (const hero of roster) {
+        await pause();
+        // Uma cópia do mesmo agente só pode substituir o próprio agente.
+        // Sem par de função, use uma vaga flexível e preserve tanque e cura.
+        const same = group.find(h => h.a === hero.a);
+        const peers = group.filter(h => role(h) === role(hero));
+        const flexible = group.filter(h => !["tank","healer"].includes(role(h)));
+        const old = same || (peers.length ? peers : flexible.length ? flexible : group.slice())
+          .sort((a,b) => power(a) - power(b))[0];
+        const index = group.indexOf(old);
+        if (!baselines.has(index)) {
+          const equal = await optimize(normalized, index);
+          const actual = group.every(h => h.lv === ref) ? equal : await optimize(group, index);
+          const quick = await simulate(actual.team, boss, 4, 80677);
+          baselines.set(index, { equal, actual, quick });
+        }
+        const { equal, actual, quick } = baselines.get(index);
+        const projected = await optimize(replace(normalized, index, {...hero, lv:ref}), index);
+        const sameLevel = beats(projected, equal);
+        const plan = group.every((h,i) => i === index || h.lv === ref) ? projected :
+          await optimize(replace(group, index, {...hero, lv:ref}), index);
+        let level = null;
+        // A sinergia de habilidades não é monotônica. Percorra em ordem, sem
+        // refazer a mochila em cada nível. Confirme o cruzamento com 12 lutas.
+        for (let lv = hero.lv; lv <= limit; lv++) {
+          const projectedTeam = replace(plan.team, index, { ...plan.team[index], lv });
+          const sample = await simulate(projectedTeam, boss, 4, 80677);
+          if (lv !== ref && !beats(sample, quick)) continue;
+          const check = lv === ref ? plan : await simulate(projectedTeam, boss, 12, 80677);
+          if (beats(check, actual)) { level = lv; break; }
+        }
+        if (cancelled()) throw cancelledError;
+        report.rows.push({ hero: agent(hero).id, from: hero.lv, holder: agent(old).id, current: old.lv,
+          ref, sameLevel, level, limit });
+      }
+    }
+    run().catch(error => {
+      if (projection === report) projection = null;
+      if (error !== cancelledError) console.warn("Valor HUB: comparação de reservas indisponível.");
+    });
   }
 
   // Triagem e confirmação usam amostras diferentes. Bons resultados precisam
@@ -733,10 +787,6 @@ function createCampaign(c) {
         const check = await simulate(row.team, stage, 24, 3157311);
         if (check.chance === 1 && check.rate >= original.rate * 1.05 && (!best || check.rate > best.rate)) best = check;
       }
-    }
-    if (farm.retryAt - Date.now() >= 10 * minute && stage % 10 !== 9) {
-      const trained = await training(state, best?.team || base, stage, simulate, cancelled);
-      if (trained) return trained;
     }
     return best;
   }
@@ -849,11 +899,11 @@ function createCampaign(c) {
     }).filter(Boolean);
   }
 
-  // Durante o treino, avalie os titulares em cópias. Guarde a proposta de
+  // Durante o farm, avalie os titulares em cópias. Guarde a proposta de
   // combate até a saída do farm, sem interromper a batalha nem mudar o XP/h.
   async function reviewDuringFarm(state, farm, simulate, cancelled) {
     const party = fightingTeam(state, farm);
-    if (party.length !== 5 || farm.manual || farm.tuned?.training) return;
+    if (party.length !== 5 || farm.manual) return;
     const key = keyOf(state);
     const roster = new Map(party.map(h => [h.id, h]));
     const shadow = { items: state.items, pets: state.pets, prog: state.prog, party: party.map(h => h.id),
@@ -862,6 +912,7 @@ function createCampaign(c) {
     const result = await chooseTeam(shadow, party, simulate, cancelled);
     if (cancelled() || !result || key !== keyOf(state)) return;
     gearPool = spareGear(state);
+    compareReserves(shadow, party);
     farm.proposal = { key, result };
     farm.base = party;
     if (!temporary) {
@@ -992,7 +1043,7 @@ function createCampaign(c) {
       move(state, max, true);
       return;
     }
-    if (!f.hunt && !f.tuned?.training && now >= f.reviewAt && remaining > minute) {
+    if (!f.hunt && now >= f.reviewAt && remaining > minute) {
       const live = c.partyHeroes().map(clone);
       const updated = await chooseFarm(live, max, simulate);
       if (stale() || Date.now() >= f.retryAt) return;
@@ -1192,7 +1243,9 @@ function createCampaign(c) {
         if (cancelled() || !result || keyOf(state) !== key) return;
         applyTeam(state, result.team);
         gearPool = spareGear(state);
-        const applied = signature(c.partyHeroes());
+        const active = c.partyHeroes();
+        compareReserves(state, active);
+        const applied = signature(active);
         plan = { party: applied, power: c.partyPower(), stage: result.stage,
           chance: result.chance, loss: result.loss };
         if (partyKey !== applied) return;
@@ -1234,7 +1287,7 @@ function createCampaign(c) {
     }, delay);
   }
 
-  function sync(nick, key, value, delay = 0, slot = 0) {
+  function sync(nick, key, value, delay = 0, slot = 0, showReport = true) {
     if (Number.isInteger(slot) && slot >= 1 && slot <= 4) lane = slot;
     const next = nick && nick === c.nick() ? identity() : null;
     if (owner !== next) {
@@ -1243,7 +1296,7 @@ function createCampaign(c) {
       timer = owner = flags = progress = plan = null;
       retryAfter = nextTeamAt = nextChestAt = 0;
       chestLimits = {};
-      temporary = measurement = gearPool = null;
+      temporary = measurement = gearPool = projection = null;
       history.clear();
       recovery = false;
       if (!next) return null;
@@ -1279,7 +1332,7 @@ function createCampaign(c) {
       }
       if (key === "team") {
         generation++;
-        plan = null;
+        projection = plan = null;
         nextTeamAt = 0;
       } else if (key === "farm") progress = null;
       retryAfter = 0;
@@ -1287,6 +1340,12 @@ function createCampaign(c) {
       schedule();
     } else if (!timer && (recovery || flags.team || flags.farm || (flags.chests && vip))) schedule();
     const result = { ...flags, vip, chests: flags.chests && vip };
+    if (showReport && flags.team && projection) {
+      const { rows, total, boss } = projection;
+      const state = c.state();
+      if (Math.floor(state.prog.max / 10) * 10 + 9 === boss &&
+          state.party.slice().sort().join(",") === projection.party) result.reserves = { rows, total };
+    }
     if (flags.farm && measurement?.rate && Date.now() - measurement.at <= 30000) {
       result.measuredXp = measurement.rate;
     }
@@ -1871,8 +1930,6 @@ function installCampaign(controller, display, party, sales) {
       }
     },
     AGENTS, SLOTS, CHESTS, partyHeroes, partyPower, heroCalc, formationOrder, tpSnap,
-    xpReq: typeof xpReq === "function" ? xpReq : null,
-    heroInUse: typeof heroInUse === "function" ? heroInUse : null,
     PET: typeof PET === "object" ? PET : null,
     petBad: typeof petBad === "function" ? petBad : null,
     ptFix: typeof ptFix === "function" ? ptFix : null,

@@ -105,7 +105,11 @@ if (!process.versions.electron) {
       CXG.on = true;
       CXG.res = options.instant ? rewards : null;
     }
-    const partyHeroes = () => S.heroes, partyPower = () => 500, heroCalc = () => ({ power: 100 });
+    const partyHeroes = () => S.party.map(id => S.heroes.find(h => h.id === id)), partyPower = () => 500, heroCalc = () => ({ power: 100 });
+    window.addReserve = () => {
+      AGENTS.push({id:"vespera",role:"dps"});
+      S.heroes.push({ id:6, a:5, lv:4, r:2, ab:[0,1], eq:{} });
+    };
     const formationOrder = h => h, tpSnap = h => h, bossWorthy = () => true;
     const noop = () => {}, renderPartyBar = noop, renderTop = noop, saveLocal = noop;
     function map2After() { window.maps++; }
@@ -128,7 +132,7 @@ if (!process.versions.electron) {
     window.paintPortrait = () => { window.portraits = 0; reiBoxPaint(); return window.portraits; };
     const uiDirty = noop, equipItem = noop, campCmd = noop, xpmReset = noop, srvNow = Date.now;
     const campRwOfGame = noop, campRwMul = () => 1, xpFrontMul = () => 1;
-    function campSim() { return { win: 1, x: 12, d: 12 }; }
+    function campSim(team) { return { win: 1, x: 12, d: team.some(h => h.id === 6 && h.lv >= 8) ? 9 : 12 }; }
     function gfxLevel() { return 2; }
     function gfxApply() { window.quality = gfxLevel(); }
     const WCACHE = { "lobby:0": {} };
@@ -166,7 +170,7 @@ if (!process.versions.electron) {
     UI.tab = "jogar";
     window.previewFight = (mode, hp) => {
       B.mode = mode;
-      B.heroes = S.heroes.map((h, i) => ({ h, a: h.a, c: { maxHp: 200 }, hp: i ? 200 : hp }));
+      B.heroes = partyHeroes().map((h, i) => ({ h, a: h.a, c: { maxHp: 200 }, hp: i ? 200 : hp }));
       window.testNow = (window.testNow || 0) + 300;
       const skip = ecoFrame(window.testNow);
       const root = document.querySelector(".vh-party")?.shadowRoot;
@@ -709,13 +713,18 @@ if (!process.versions.electron) {
     await wait("desligar venda", () => run("document.querySelector('#sale-status').textContent === 'Desligada'"));
     await toggle("chests");
     await wait("desligar baús VIP", async () => await switchState("chests") === "false");
+    await contents[2].executeJavaScript("addReserve()");
     await toggle("team");
     await wait("ligar equipe", async () => await switchState("team") === "true");
     await wait("troca de skills", async () => (await eachPage("window.changes"))[2] === 1);
     assert.deepEqual(await eachPage("window.changes"), [0, 0, 1, 0]);
     assert.deepEqual(await eachPage("window.moves"), [0, 0, 0, 0]);
+    await wait("estimativa de nível do reserva", () => run("document.querySelector('#reserve-list').textContent.includes('Supera no Nv. 8')"));
+    await click("#reserves summary");
+    assert.ok(await run("document.querySelector('#reserves').open && document.querySelector('#reserve-list').textContent.includes('Rey (Nv. 4)')"));
     await preview("automacoes-ativas.png");
     await click('#automations [data-slot="4"]');
+    assert.ok(await run("document.querySelector('#reserves').hidden && !document.querySelector('#reserve-list').textContent"));
     assert.equal(await switchState("team"), "false");
     await click('#automations [data-slot="3"]');
     assert.equal(await switchState("team"), "true");

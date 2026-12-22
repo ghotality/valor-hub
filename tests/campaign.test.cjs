@@ -788,62 +788,131 @@ test("a peça de XP volta à mochila e o item de dano só entra na revanche vali
   assert.ok(!items.slice(1).some(it => it.eq));
 });
 
-function trainingParty(t) {
+function reserveParty(t) {
   const a = cycle(t);
-  const h = a.state.heroes[5];
-  h.r = 5;
-  h.lv = 5;
+  a.state.heroes[5].lv = 5;
   a.state.heroes.forEach(h => { h.txp = 12000; });
-  a.c.xpReq = () => 1000;
-  a.c.heroInUse = () => false;
   a.c.campSim = (team, seed, stage) => ({win: stage < 29 || team.some(h => h.id === 6 && h.lv >= 15),
     x: stage === 24 ? 100 : 5, d: 10});
   return a;
 }
 
-test("treina uma reserva com potencial sem gastar recursos e devolve os titulares", async t => {
-  const a = trainingParty(t);
-  const h = a.state.heroes[5];
+async function projections(a) {
+  for (let i = 0; i < 500; i++) {
+    const result = a.set().reserves;
+    if (result && result.rows.length === result.total) return result.rows;
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  assert.fail("A projeção não terminou");
+}
+
+test("atualização durante treino da v3.0.0 devolve o titular e não recomeça a treinar", async t => {
+  mockStorage(t);
+  const a = reserveParty(t);
+  a.state.party = [1,6,3,4,5];
+  a.state.heroes[5].ab = [2,0];
+  const key = "valor-hub:kit:a:Lua";
+  localStorage.setItem(key, JSON.stringify({owner:"a:Lua", kind:"farm", before:[1,2,3,4,5],
+    after:[1,6,3,4,5], changes:[{id:6, a:5, skills:{before:[0,1],after:[2,0]}}]}));
+  a.set();
+  await a.tick();
+  assert.equal(localStorage.getItem(key), null);
+  assert.deepEqual(a.state.party,[1,2,3,4,5]);
+  assert.deepEqual(a.state.heroes[5].ab,[0,1]);
+  assert.equal(a.state.heroes[5].txp,12000);
   await a.start();
-  assert.ok(a.state.party.includes(6));
-  assert.ok(a.state.party.includes(1) && a.state.party.includes(3));
-  assert.equal(h.lv, 5);
+  assert.deepEqual(a.state.party,[1,2,3,4,5]);
+});
+
+test("estima o primeiro nível sem escalar a reserva nem interromper o farm", async t => {
+  const a = reserveParty(t);
+  await a.start();
+  const before = structuredClone(a.state);
+  const moves = a.moves.length, swaps = a.changed.length;
+  assert.deepEqual(await projections(a), [{ hero:"vespera", from:5, holder:"brisa", current:20,
+    ref:20, sameLevel:true, level:15, limit:40 }]);
+  assert.deepEqual(a.state, before);
+  assert.equal(a.moves.length, moves);
+  assert.equal(a.changed.length, swaps);
+  assert.deepEqual(a.state.party, [1,2,3,4,5]);
+  assert.equal(a.state.prog.cur, 24);
   a.next(30 * 60000);
   await a.tick();
   assert.deepEqual(a.state.party, [1,2,3,4,5]);
-  assert.deepEqual(h.ab,[0,1]);
+  assert.deepEqual(a.state.heroes[5].ab,[0,1]);
   assert.equal(a.state.prog.cur, 29);
 });
 
-test("reabrir em treino de reserva recupera o quinteto sem consumir XP ou itens", async t => {
-  mockStorage(t);
-  const a = trainingParty(t);
-  await a.start();
-  assert.ok(a.state.party.includes(6));
-  const fresh = createCampaign(a.c);
-  t.after(() => fresh.sync(null));
-  fresh.sync("Lua", null, null, 10000);
-  await fresh.tick();
-  assert.deepEqual(a.state.party, [1,2,3,4,5]);
-  assert.ok(a.state.heroes.every(h => h.txp === 12000));
-  assert.deepEqual(a.state.items, []);
+test("testa todas as raridades e funções, inclusive além da quarta reserva, com equipamento e pares ordenados", async t => {
+  const a = reserveParty(t);
+  const { heroes, items } = a.state;
+  heroes[0].lv = 22;
+  for (const [i,role] of ["tank","healer","dps","buffer","debuffer","dps"].entries()) {
+    a.c.AGENTS.push({id:"extra"+i, role});
+    heroes.push({...heroes[5], id:7+i, a:6+i, r:i, ex:i===5});
+  }
+  items.push({id:10, s:"arma"}, {id:500, s:"arma", pn:1});
+  a.c.heroCalc = h => ({power:h.lv + (h.id===11 && h.eq.arma === 10 ? 20 : 0)});
+  const equal = new Set();
+  a.c.campSim = team => {
+    if (team.every(h => h.lv === 22)) equal.add(team.find(h => h.id > 5)?.id);
+    const win = team.some(h => h.id===11 && h.lv>=17 && h.eq.arma===10 && String(h.ab)==="4,3");
+    assert.ok(!team.some(h => h.eq.arma===500));
+    return {win, x:1, d:10};
+  };
+  a.set("team");
+  await a.tick();
+  const rows = await projections(a);
+  assert.equal(rows.length,6);
+  assert.equal(rows.find(row=>row.hero==="extra4").level,17);
+  assert.ok(rows.filter(row=>row.hero!=="extra4").every(row=>row.level===null));
+  assert.deepEqual([...equal].filter(Boolean).sort((a,b)=>a-b), [6,7,8,9,10,11]);
+  assert.deepEqual(heroes[10].eq,{});
+  assert.deepEqual(heroes[10].ab,[0,1]);
 });
 
-test("não escala reserva ocupada nem aceita queda de XP superior a 10%", async t => {
-  const a = trainingParty(t);
-  a.c.heroInUse = h => h.id === 6;
-  await a.start();
-  assert.deepEqual(a.state.party, [1,2,3,4,5]);
-  a.c.heroInUse = () => false;
-  const original = a.c.campSim;
-  a.c.campSim = (team, seed, s) => {
-    const row = original(team, seed, s);
-    if (s === 24 && team.some(h => h.id === 6)) row.x *= .7;
-    return row;
+test("compara com o titular real mesmo quando o nível de referência é diferente e descarta empates", async t => {
+  const a = reserveParty(t);
+  a.state.heroes[1].lv = 11;
+  a.c.campSim = team => {
+    const h = team.find(h => h.id === 6 || h.id === 2);
+    return {win:1,d:h.id===6 ? 40-h.lv : 39-h.lv, x:10};
   };
-  a.next(10 * 60000);
+  a.set("team");
   await a.tick();
-  assert.deepEqual(a.state.party, [1,2,3,4,5]);
+  const [row] = await projections(a);
+  assert.equal(row.current,11);
+  assert.equal(row.sameLevel,false);
+  assert.equal(row.level,14);
+});
+
+test("mantém a campanha livre, reutiliza projeções e cancela ao desligar ou mudar de perfil", async t => {
+  const a = reserveParty(t);
+  let runs = 0;
+  const fight = a.c.campSim;
+  a.c.campSim = (team,...rest) => {
+    if (team.some(h => h.id===6 && h.lv>5)) runs++;
+    return fight(team,...rest);
+  };
+  a.set("team");
+  await a.tick();
+  assert.equal(runs,0);
+  assert.equal(a.set().reserves.rows.length,0);
+  await projections(a);
+  const count = runs;
+  assert.ok(count>0);
+  a.next(600000);
+  await a.tick();
+  await projections(a);
+  assert.equal(runs,count);
+  a.set("team",false);
+  assert.equal(a.set().reserves,undefined);
+  a.set("team");
+  await a.tick();
+  a.c.account = () => "outro";
+  assert.equal(a.set().reserves, undefined);
+  await new Promise(resolve=>setTimeout(resolve,30));
+  assert.equal(runs,count);
 });
 
 test("a reavaliação de dez minutos prepara melhorias sem equipar no meio do farm", async t => {
@@ -864,7 +933,7 @@ test("a reavaliação de dez minutos prepara melhorias sem equipar no meio do fa
   assert.equal(a.state.prog.cur, 29);
 });
 
-test("desligar o farm durante a simulação de XP descarta a troca e o treino", async t => {
+test("desligar o farm durante a simulação de XP descarta a troca temporária", async t => {
   const a = pairedParty(t);
   a.set("team");
   await a.tick();
