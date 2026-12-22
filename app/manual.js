@@ -1,10 +1,12 @@
 // Cada conta usa um perfil isolado.
-const { app, BrowserWindow, WebContentsView, session, ipcMain, screen, shell, dialog } = require("electron");
+const { app, BrowserWindow, WebContentsView, session, ipcMain, screen, shell, dialog, safeStorage } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { createUpdater } = require("./updates");
 const { restrictAccountNavigation } = require("./account-navigation.cjs");
+const { createRelay, deviceStore } = require("./discord-client.cjs");
+const { readAccounts } = require("./discord-snapshot.cjs");
 
 const GAME = "https://valoridle.com.br/";
 const DISCORD = "https://discord.gg/Vjaws9aVH2";
@@ -45,6 +47,31 @@ function createHub() {
   panel.setWindowOpenHandler(() => ({ action: "deny" }));
   const accounts = new Map();
   let selection = "hub";
+  let lite = false, minimized = false;
+
+  function syncDisplay(account) {
+    const wc = account.view.webContents;
+    if (wc.isDestroyed()) return;
+    const visible = !minimized && selection === account.slot;
+    const mode = !lite ? "normal" : visible ? "light" : "background";
+    const panelActive = !lite || (!minimized && selection === "hub");
+    if (account.mode === mode && account.panelActive === panelActive && account.visible === visible) return;
+    account.mode = mode;
+    account.panelActive = panelActive;
+    account.visible = visible;
+    wc.setAudioMuted(mode === "background");
+    if (account.state === "open") wc.send("hub:display", mode, panelActive, account.slot, visible);
+  }
+  function syncDisplays() {
+    for (const account of accounts.values()) syncDisplay(account);
+  }
+  win.on("minimize", () => { minimized = true; syncDisplays(); });
+  win.on("restore", () => { minimized = false; syncDisplays(); });
+  panel.ipc.on("hub:lite", (event, enabled) => {
+    if (!fromPanel(event) || typeof enabled !== "boolean") return;
+    lite = enabled;
+    syncDisplays();
+  });
 
   function layout() {
     const [width, height] = win.getContentSize();
@@ -63,6 +90,7 @@ function createHub() {
     const label = selection === "hub" ? "" : " — Conta " + selection;
     win.setTitle("Valor HUB" + label + " · " + connected.length + "/4");
     layout();
+    syncDisplays();
     panel.send("hub:state", { selection, states, connected });
   }
 
@@ -85,6 +113,7 @@ function createHub() {
     const wc = view.webContents;
     const account = { slot, view, state: "loading", inGame: false };
     accounts.set(slot, account);
+    syncDisplay(account);
     view.setVisible(false);
     view.setBackgroundColor("#0c0d25");
     win.contentView.addChildView(view);
@@ -114,7 +143,9 @@ function createHub() {
     // Uma navegação bloqueada deixa a página atual aberta.
     wc.on("did-navigate", () => status("loading"));
     wc.on("dom-ready", () => {
+      account.mode = null;
       if (account.state !== "error") status("open");
+      syncDisplay(account);
     });
     wc.on("did-fail-load", (_event, code, _message, _url, mainFrame) => {
       if (mainFrame && code !== -3) status("error");
@@ -148,6 +179,27 @@ function createHub() {
   function fromPanel(event) {
     return event.sender === panel && event.senderFrame === panel.mainFrame && panel.getURL() === HOME;
   }
+  let hideNicks = true;
+  panel.ipc.on("hub:discord-hide-nicks", (event, hidden) => {
+    if (fromPanel(event) && typeof hidden === "boolean") hideNicks = hidden;
+  });
+  const discord = createRelay({
+    store: deviceStore(app.getPath("userData"), safeStorage),
+    async render(profile) {
+      const reports = await readAccounts(accounts, GAME);
+      const { accountView, renderCard } = require("./discord-card.cjs");
+      const hidden = hideNicks;
+      const png = await renderCard(accountView(reports, { hideNicks: hidden }), profile);
+      // Se a privacidade mudou durante a geração, descarte o cartão com nomes.
+      if (!hidden && hideNicks) return renderCard(accountView(reports), profile);
+      return png;
+    },
+  });
+  ipcMain.handle("hub:discord", (event, op) => {
+    if (!fromPanel(event) || selection !== "hub" ||
+        !["status", "retry", "issue", "unlink"].includes(op)) return;
+    return discord.control(op);
+  });
   const target = process.env.PORTABLE_EXECUTABLE_FILE;
   const portable = app.isPackaged && process.platform === "win32" && process.arch === "x64" &&
     target && path.isAbsolute(target) && /\.exe$/i.test(target);
@@ -170,11 +222,16 @@ function createHub() {
         !/^[A-Z0-9]{4,24}$/.test(code)) return "invalid";
     return request(slot, "hub:redeem", "hub:redeemed", code);
   });
-  ipcMain.handle("hub:automation", (event, slot, nick, key, enabled) => {
+  ipcMain.handle("hub:automation", (event, slot, nick, key, value) => {
     if (!fromPanel(event) || selection !== "hub" || !SLOTS.includes(slot) ||
-        !nick || accounts.get(slot)?.nick !== nick || !["team", "farm"].includes(key) ||
-        typeof enabled !== "boolean") return "invalid";
-    return request(slot, "hub:automation", "hub:configured", { nick, key, enabled });
+        !nick || accounts.get(slot)?.nick !== nick) return "invalid";
+    if (key === "sale") {
+      const valid = list => Array.isArray(list) && list.length <= 9 &&
+        list.every(item => typeof item === "string" && /^[a-z]{3,12}$/.test(item));
+      if (!valid(value?.items) || !valid(value?.heroes)) return "invalid";
+      value = { items: value.items, heroes: value.heroes };
+    } else if (!["team", "farm", "chests"].includes(key) || typeof value !== "boolean") return "invalid";
+    return request(slot, "hub:automation", "hub:configured", { nick, key, value });
   });
 
   function request(slot, channel, response, data) {
@@ -227,6 +284,7 @@ function createHub() {
   panel.once("did-finish-load", () => SLOTS.forEach(open));
   panel.on("did-finish-load", update);
   win.on("closed", () => {
+    discord.stop();
     updater.stop();
     for (const slot of accounts.keys()) close(slot);
     app.quit();

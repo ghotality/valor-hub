@@ -1,6 +1,6 @@
 // Consulta a interface e o save local no contexto isolado do Electron.
 if (window.top === window && location.origin === "https://valoridle.com.br") {
-  const { ipcRenderer, contextBridge } = require("electron");
+  const { ipcRenderer, contextBridge, webFrame } = require("electron");
   const $ = selector => document.querySelector(selector);
   const text = element => element?.textContent.trim().slice(0, 48) || "";
   const number = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
@@ -32,7 +32,9 @@ if (window.top === window && location.origin === "https://valoridle.com.br") {
       const entries = catalog.split(/^[ \t]+(\w+):\s*\{/m);
       for (let i = 1; i < entries.length; i += 2) {
         const src = entries[i + 1].match(/\bportrait:\s*['"](data:image\/(?:webp|png);base64,[A-Za-z0-9+/=]{1,64000})['"]/);
-        if (src) figures.set(entries[i], src[1]);
+        // Uma substring pode manter o script inteiro em memória. Guarde só
+        // os bytes do retrato, sem a referência ao catálogo original.
+        if (src) figures.set(entries[i], new TextDecoder().decode(new TextEncoder().encode(src[1])));
       }
       break;
     }
@@ -151,22 +153,28 @@ if (window.top === window && location.origin === "https://valoridle.com.br") {
     return savedCampaign(save);
   }
 
-  function automations(nick, key = null, enabled = null) {
+  function automations(nick, key = null, value = null) {
     try {
       const result = contextBridge.executeInMainWorld({
-        func: (name, option, value) => window.__valorHubCampaign?.(name, option, value),
-        args: [nick, key, enabled],
+        func: (name, option, value, delay, lane) => window.__valorHubCampaign?.(name, option, value, delay, lane),
+        args: [nick, key, value, teamDelay, accountSlot],
       });
       if (typeof result?.team === "boolean" && typeof result.farm === "boolean") {
-        return { team: result.team, farm: result.farm };
+        const vip = result.vip === true;
+        const keys = list => Array.isArray(list) ? list.slice(0, 9).filter(k =>
+          typeof k === "string" && /^[a-z]{3,12}$/.test(k)) : [];
+        const rarities = vip ? keys(result.rarities) : [];
+        const sale = { items: keys(result.sale?.items), heroes: keys(result.sale?.heroes) };
+        const measuredXp = Number.isFinite(result.measuredXp) && result.measuredXp > 0 ? result.measuredXp : null;
+        return { team: result.team, farm: result.farm, vip, chests: vip && result.chests === true, rarities, sale, measuredXp };
       }
     } catch { /* O jogo ainda está carregando. */ }
     return null;
   }
 
-  ipcRenderer.on("hub:automation", (_event, id, { nick, key, enabled }) => {
+  ipcRenderer.on("hub:automation", (_event, id, { nick, key, value }) => {
     const live = !visible($("#title")) && text($("#acctChip:not([hidden]) .ac-n")) === nick;
-    const result = live ? automations(nick, key, enabled) : null;
+    const result = live ? automations(nick, key, value) : null;
     ipcRenderer.send("hub:configured", id, result);
     publish();
   });
@@ -220,9 +228,14 @@ if (window.top === window && location.origin === "https://valoridle.com.br") {
     const incubating = document.querySelectorAll(".pt-inc:not(.empty)").length;
     const eggs = common ?? (tray && $('.nv[data-tab="pets"]') ? 0 : null);
     const currentActivity = activity(save);
+    const settings = automations(nick);
+    if (currentActivity?.mode === "Campanha" && settings?.measuredXp) {
+      currentActivity.xpHour = hourly(settings.measuredXp);
+      currentActivity.measured = true;
+    }
     return {
       nick, power, king: kingLevel(save), party: cards.map(hero), activity: currentActivity,
-      automations: automations(nick),
+      automations: settings,
       gold: text($("#wallet .gold")), dia: text($("#wallet .dia")), frag: text($("#wallet .frag")),
       inventory: text($('[data-act="invTab"][data-v="inv"] small')) || inventory,
       chests: boxes && !boxes.includes(null) ? boxes.reduce((sum, n) => sum + n, 0) : null,
@@ -231,6 +244,20 @@ if (window.top === window && location.origin === "https://valoridle.com.br") {
         "Ovos comuns da bandeja. Abra Pets para incluir os raros e as incubadoras.",
     };
   }
+
+  // O painel pode estar congelado no modo ultra leve. Leia o jogo só no
+  // pedido de /contas, sem mudar a aba, o cache do HUB ou a frequência do poll.
+  ipcRenderer.on("hub:discord-read", (_event, id) => {
+    let report = null;
+    try {
+      const current = snapshot();
+      if (current && !current.saved && current.nick) {
+        const { nick, king, power, party, activity, gold, dia, frag, inventory, chests } = current;
+        report = { nick, king, power, party, activity, gold, dia, frag, inventory, chests };
+      }
+    } catch { /* Uma transição no jogo pode deixar a conta indisponível. */ }
+    ipcRenderer.send("hub:discord-result", id, report);
+  });
 
   // Só uma nova mensagem do jogo pode confirmar um resgate.
   function redemptionResult(message) {
@@ -305,19 +332,94 @@ if (window.top === window && location.origin === "https://valoridle.com.br") {
     ipcRenderer.send("hub:redeemed", id, result);
   });
 
-  let previous;
+  let previous, timer, mode = "normal", panelActive = true, tabVisible = true, displayReady = false, teamDelay = 0;
+  let accountSlot = 0;
+  let nextMemoryCheck = 0, lastTrim = -Infinity, lowWater = Infinity, trimDelay = 0;
+  // O cache de imagens da página é local ao renderizador. Não mexa no
+  // armazenamento do perfil, nos cookies ou no cache de rede da sessão.
+  async function trimIdlePage() {
+    const now = performance.now();
+    if (mode === "normal" || now < nextMemoryCheck || !displayReady || !previous?.nick ||
+        previous.saved || redeeming || visible($("#title")) || visible($("#modal:not(.hidden)"))) return;
+    if (!nextMemoryCheck) {
+      // Comece a contar após o login, não durante a tela de carregamento.
+      nextMemoryCheck = now + trimDelay;
+      return;
+    }
+    nextMemoryCheck = now + 30000;
+    const first = lastTrim === -Infinity;
+    if (!first && mode !== "background") return;
+    try {
+      const { private: kib } = await process.getProcessMemoryInfo();
+      if (mode === "normal" || (!first && mode !== "background") || redeeming || !previous?.nick) return;
+      lowWater = Math.min(lowWater, kib);
+      // Após liberar a cena, só repita se a aba oculta voltou a crescer
+      // e passou de 320 MiB. Não limpe o cache em cada troca de aba.
+      if (!first && (now - lastTrim < 90000 || kib < 320 * 1024 || kib < lowWater + 64 * 1024)) return;
+      webFrame.clearCache();
+      lastTrim = now;
+      lowWater = Infinity;
+    } catch { /* A página pode ter sido fechada durante a leitura. */ }
+  }
+  let icons = [];
+  function syncDisplay() {
+    try {
+      displayReady = contextBridge.executeInMainWorld({
+        func: (value, active, shown) => window.__valorHubDisplay?.(value, active, shown) === true,
+        args: [mode, panelActive, tabVisible],
+      });
+    } catch { displayReady = false; }
+  }
+  ipcRenderer.on("hub:display", (_event, next, active, slot, shown = next !== "background") => {
+    accountSlot = slot;
+    if (mode === "normal" && next !== "normal") nextMemoryCheck = 0;
+    trimDelay = 8000 + (slot - 1) * 1400;
+    mode = next;
+    panelActive = active;
+    tabVisible = shown;
+    teamDelay = mode === "normal" ? 0 : 1000 + (slot - 1) * 3000;
+    syncDisplay();
+    clearTimeout(timer);
+    // Desencontre as consultas das quatro contas, inclusive ao restaurar o HUB.
+    timer = setTimeout(poll, mode === "normal" ? 100 : 60 + (slot - 1) * 160);
+  });
+
   function publish() {
     enterSavedSession();
+    if (!displayReady && (mode !== "normal" || !tabVisible)) syncDisplay();
+    // Mantenha a identificação da conta e das automações mesmo com o painel oculto.
+    // Não desserialize o save nem reconstrua os cartões até a volta ao HUB.
+    if (!panelActive && previous && !visible($("#title"))) {
+      const nick = text($("#acctChip:not([hidden]) .ac-n"));
+      if (nick && nick === previous.nick && !previous.saved) {
+        automations(nick);
+        return;
+      }
+    }
     let info;
     try { info = snapshot(); } catch { info = null; }
     if (!info || info.saved) automations(null);
+    // Os retratos em base64 só atravessam o IPC quando mudam.
+    const nextIcons = (info?.party || []).map(hero => {
+      const icon = hero.icon || "";
+      delete hero.icon;
+      return icon;
+    });
     const key = JSON.stringify(info);
-    if (key === previous) return;
-    previous = key;
+    const changed = nextIcons.length !== icons.length || nextIcons.some((icon, i) => icon !== icons[i]);
+    if (!changed && key === previous?.key) return;
+    previous = { key, nick: info?.nick, saved: info?.saved };
+    icons = nextIcons;
+    if (info && changed) info.icons = icons;
     ipcRenderer.send("hub:info", info);
   }
+  function poll() {
+    timer = setTimeout(poll, panelActive && mode !== "normal" ? 4000 : 2000);
+    publish();
+    void trimIdlePage();
+  }
   window.addEventListener("DOMContentLoaded", () => {
-    setTimeout(publish, 100);
-    setInterval(publish, 2000);
+    clearTimeout(timer);
+    timer = setTimeout(poll, 100);
   }, { once: true });
 }

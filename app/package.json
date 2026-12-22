@@ -1,13 +1,13 @@
 {
   "name": "valor-hub",
   "productName": "Valor HUB",
-  "version": "2.0.1",
+  "version": "3.0.0",
   "description": "Valor HUB — painel para quatro contas de Valor Idle",
   "private": true,
   "main": "manual.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test ../tests/updates.test.cjs ../tests/campaign.test.cjs && node ../tests/manual-desktop.cjs && node ../tests/account-navigation-desktop.cjs",
+    "test": "node --test ../tests/updates.test.cjs ../tests/campaign.test.cjs ../tests/discord-snapshot.test.cjs && node ../tests/manual-desktop.cjs && node ../tests/account-navigation-desktop.cjs",
     "release:win": "node build-updater.cjs && electron-builder --win portable --x64 --publish never && tar.exe -a -cf dist/Valor-HUB-Windows-x64.zip -C dist \"Valor HUB.exe\""
   },
   "devDependencies": {
@@ -19,6 +19,10 @@
     "appId": "com.ghotality.valorhub",
     "files": [
       "manual.js",
+      "discord-client.cjs",
+      "discord-snapshot.cjs",
+      "discord-card.cjs",
+      "fonts/*",
       "account-navigation.cjs",
       "campaign.js",
       "automations.css",
@@ -61,5 +65,8 @@
     "app-builder-lib": {
       "semver": "7.8.6"
     }
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "1.2.1"
   }
 }

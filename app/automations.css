@@ -35,6 +35,7 @@ body:not(.dark) #automations .accounts button[aria-pressed=true] {
   .option+.option { border-top: 1px solid var(--line); }
   .option img { width: 36px; height: 36px; margin-top: 2px; }
   .option strong { font-weight: 700; font-size: 16px; line-height: 21px; letter-spacing: -.28px; }
+  .vip { display: inline-block; margin-left: 4px; padding: 0 6px; font-size: 11px; letter-spacing: .5px; line-height: 17px; vertical-align: 2px; color: #652e0b; background: #ffda79; box-shadow: inset 0 -2px #d9912a; border-radius: 3px; }
   .option small { display: block; margin-top: 5px; font-size: 14px; line-height: 20px; color: var(--sub); text-wrap: pretty; }
   .option:hover { background: transparent; }
   :scope:before,:scope:after { content: ''; position: absolute; pointer-events: none; }
@@ -51,11 +52,80 @@ body:not(.dark) #automations .accounts button[aria-pressed=true] {
   .accounts button[aria-pressed=true] { background: #47262e; color: #ffebe5; box-shadow: inset 0 0 0 1px #bb4050,inset 0 -3px #ab273c; }
   .option+.option { position: relative; }
   .option+.option:before { content: ''; position: absolute; top: -4px; left: calc(50% - 4px); width: 8px; height: 8px; transform: rotate(45deg); background: #b7263d; box-shadow: 0 0 0 3px var(--sheet); }
+  #open-sale {
+    margin: -10px 0 15px 50px; padding: 8px 10px 8px 12px; gap: 8px;
+    background: color-mix(in srgb, var(--fg) 6%, var(--sheet)); border-radius: 7px;
+    font-size: 13px; line-height: 18px; font-weight: 600;
+  }
+  #open-sale .sliders { color: light-dark(#ab1f37, #ff929d); stroke-width: 1.7; }
+  #open-sale .chevron { width: 13px; height: 13px; color: var(--sub); }
+  #open-sale:enabled:hover { background: color-mix(in srgb, var(--fg) 11%, var(--sheet)); }
+  #open-sale:focus-visible { outline: 2px solid #e64853; outline-offset: 2px; }
+  #sale-status { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 500; color: var(--sub); }
+  #sale-status::before { content: ""; width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
+  .rarities button:hover { border-color: var(--sub); }
+  #sale-editor { padding: 14px 0 11px; }
+  #sale-editor p { color: var(--sub); font-size: 14px; line-height: 20px; }
+  fieldset { margin: 14px 0; border: 0; }
+  legend { margin-bottom: 7px; font-size: 15px; line-height: 20px; font-weight: 700; }
+  .rarities { display: grid; grid-template-columns: repeat(3,1fr); gap: 6px; }
+  .rarities button {
+    padding: 8px 11px; border: 1px solid var(--line); border-radius: 5px;
+    font-size: 13px; line-height: 18px; justify-content: start; text-align: left;
+  }
+  .rarities button::before {
+    content: ""; width: 9px; height: 9px; transform: rotate(45deg); margin: 0 3px 0 1px;
+    background: var(--rarity); box-shadow: inset 2px 2px #fff6, inset -2px -2px #31193840, 0 0 0 1px #28142480;
+  }
+  [data-rarity=comum] { --rarity: #cfd5dc; }
+  [data-rarity=incomum] { --rarity: #55d66b; }
+  [data-rarity=raro] { --rarity: #3f9cff; }
+  [data-rarity=epico] { --rarity: #b65cff; }
+  [data-rarity=lendario] { --rarity: #ffc23d; }
+  [data-rarity=mitico] { --rarity: #ff3d3d; }
+  [data-rarity=supremo] { --rarity: #ff7ad9; }
+  [data-rarity=celestial] { --rarity: #cfe0ff; }
+  [data-rarity=divino] { --rarity: #ffd76a; }
+  .rarities button::after {
+    content: ""; margin-left: auto; width: 13px; height: 13px;
+    border: 1px solid var(--line); border-radius: 3px; background: var(--inner);
+  }
+  .rarities [aria-pressed=true] {
+    background: color-mix(in srgb, var(--rarity) 16%, var(--sheet));
+    border-color: color-mix(in srgb, var(--rarity) 68%, var(--fg));
+  }
+  .rarities [aria-pressed=true]::after {
+    content: "✓"; color: #fff; text-align: center; font: 800 12px/13px "Segoe UI", sans-serif;
+    background: #b71933; border-color: #951632;
+  }
+  .sale-actions { display: flex; gap: 9px; padding-top: 13px; border-top: 1px solid var(--line); }
+  .sale-actions button { padding: 8px 15px; font-size: 13px; border-radius: 5px; background: var(--inner); }
+  #clear-sale { margin-left: auto; color: var(--sub); background: transparent; }
+  #save-sale { min-width: 100px; color: #fff; background: #b71933; box-shadow: inset 0 -3px #7d1023; }
+  .sale-actions button:enabled:hover { text-decoration: underline; }
+  #sale-editor button:disabled, .accounts button:disabled { cursor: default; }
+  .accounts button:disabled[aria-pressed=false] { opacity: .55; }
+  @media (max-height: 635px) {
+    .bar { margin-bottom: 9px; }
+    .option { padding: 9px 0; }
+    .option small { font-size: 13px; line-height: 18px; }
+    #open-sale { margin-top: -2px; margin-bottom: 8px; padding: 6px 10px; }
+    #sale-editor { padding: 7px 0; }
+    #sale-editor p { font-size: 13px; line-height: 17px; }
+    fieldset { margin: 6px 0; }
+    legend { font-size: 14px; margin-bottom: 4px; }
+    .rarities { gap: 4px; }
+    .rarities button { padding: 4px 11px; }
+    .sale-actions { padding-top: 7px; }
+    .sale-actions button { padding: 6px 13px; }
+  }
+}
+@scope (#automations, #hub-menu, #discord-link) {
   .option .switch { width: 58px; height: 32px; align-self: center; stroke: none; --ink: #16151d; --shade: #32333d; --track: #50525e; --hi: #858794; --base: #9297a5; --surface: #e1e3e9; --gem: #646778; --spark: #abb0bc; }
   .option[aria-checked=true] .switch { --ink: #320e1b; --shade: #87132a; --track: #c12037; --hi: #ff6d68; --base: #d7a291; --surface: #fff2dd; --gem: #e02b41; --spark: #ff9580; }
   .option[aria-checked=true] .knob { transform: translateX(13px); }
-  .option:hover .switch { filter: brightness(1.12); }
-  .option:active .switch { transform: translateY(1px); }
+  .option:enabled:hover .switch { filter: brightness(1.12); }
+  .option:enabled:active .switch { transform: translateY(1px); }
   .option:focus-visible { outline: 2px solid #e64853; outline-offset: 2px; border-radius: 4px; }
   @media (prefers-reduced-motion: no-preference) {
     .knob { transition: transform 120ms steps(6,end); }

@@ -55,11 +55,20 @@
   <div id="hub-menu" popover aria-label="Menu do HUB">
     <button id="open-automations" aria-haspopup="dialog" aria-controls="automations">
       <img src="../icons/menu/blades.svg" alt="">
-      <span>Automações<small>Equipe, skills, equipamentos e farm inteligente</small></span>
+      <span>Automações<small>Equipe, farm inteligente e baús VIP</small></span>
     </button>
     <button id="codes" aria-haspopup="dialog" aria-controls="redeem">
       <img src="../icons/menu/gift.svg" alt="">
       <span>Resgatar códigos<small>Use um código em todas as contas em jogo</small></span>
+    </button>
+    <button id="ultra-light" class="option" role="switch" aria-checked="false"
+      aria-labelledby="lite-name" aria-describedby="lite-description">
+      <img src="../icons/menu/bolt.svg" alt="">
+      <span><span id="lite-name">Modo Ultra Leve</span><small id="lite-description">Equipe e inimigos com barras de vida</small></span>
+    </button>
+    <button id="open-link" aria-haspopup="dialog" aria-controls="discord-link">
+      <img src="../icons/valor-hub-red.png" alt="">
+      <span>Vincular Discord<small>Acompanhe seu farm mesmo fora de casa</small></span>
     </button>
     <button id="open-updates" aria-haspopup="dialog" aria-controls="updates">
       <img src="../icons/menu/download.svg" alt="">
@@ -93,17 +102,65 @@
       aria-labelledby="team-title" aria-describedby="team-desc" disabled>
       <img src="../icons/menu/blades.svg" alt="">
       <span><strong id="team-title">Equipe, skills e equipamentos</strong>
-        <small id="team-desc">Monta o melhor time para a campanha e equipa cada herói com as melhores skills e os melhores itens disponíveis.</small>
+        <small id="team-desc">Compara equipes, skills, itens e pets a cada 10 min. Com o farm ligado, adapta o time para ganhar XP e enfrentar o chefe.</small>
       </span>
     </button>
     <button class="option" role="switch" data-option="farm" aria-checked="false"
       aria-labelledby="farm-title" aria-describedby="farm-desc" disabled>
       <img src="../icons/menu/peak.svg" alt="">
       <span><strong id="farm-title">Farm inteligente</strong>
-        <small id="farm-desc">Avança na campanha. Se travar no chefe, farma na fase que rende mais XP por hora e depois tenta de novo. Busca o baú de ouro assim que fica disponível.</small>
+        <small id="farm-desc">Avança na campanha, busca o baú de ouro e farma XP entre tentativas. Com a equipe automática, também treina reservas promissoras.</small>
       </span>
     </button>
+    <button class="option" role="switch" data-option="chests" aria-checked="false"
+      aria-labelledby="chests-title" aria-describedby="chests-desc" disabled>
+      <img src="../icons/menu/chest.svg" alt="">
+      <span><strong id="chests-title">Abrir baús automaticamente <span class="vip">VIP</span></strong>
+        <small id="chests-desc">Usa “Abrir todos” nos baús comuns e de masmorra. Aguarda o tempo de recarga e espaço para as recompensas.</small>
+      </span>
+    </button>
+    <button id="open-sale" aria-controls="sale-editor" title="Configurar venda automática por raridade" hidden>
+      <svg class="sliders" viewBox="0 0 20 20" aria-hidden="true">
+        <path d="M2 6h3m4 0h9M2 14h9m4 0h3"/>
+        <circle cx="7" cy="6" r="2"/><circle cx="13" cy="14" r="2"/>
+      </svg>
+      Venda automática
+      <span id="sale-status">Desligada</span>
+      <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg>
+    </button>
+    <div id="sale-editor" role="group" hidden aria-label="Venda automática dos baús VIP">
+      <p>O HUB só vende as raridades marcadas nos baús que abrir. A venda é definitiva.</p>
+      <fieldset><legend>Itens</legend><div class="rarities" data-kind="items"></div></fieldset>
+      <fieldset><legend>Heróis</legend><div class="rarities" data-kind="heroes"></div></fieldset>
+      <div class="sale-actions">
+        <button id="cancel-sale">Voltar</button>
+        <button id="clear-sale">Limpar seleção</button>
+        <button id="save-sale">Salvar</button>
+      </div>
+    </div>
     <p role="alert"></p>
+  </dialog>
+  <dialog id="discord-link" aria-labelledby="link-title">
+    <div class="dialog-title">
+      <img src="../icons/valor-hub-red.png" alt="">
+      <h2 id="link-title">Vincular Discord</h2>
+      <button id="link-close" aria-label="Fechar"><svg><use href="#cross"/></svg></button>
+    </div>
+    <strong id="link-status" aria-live="polite"></strong>
+    <p id="link-help">Gere um código e use <b>/conectar</b> no servidor do Valor HUB. Guarde o código só para você.</p>
+    <div id="link-code" hidden>
+      <code></code>
+      <small></small>
+    </div>
+    <p>Deixe o HUB aberto no PC e use <b>/contas</b> no Discord pelo celular para acompanhar seu farm. <b>Todos no canal</b> podem ver o cartão com seu perfil, equipes e recursos.</p>
+    <button id="hide-nicks" class="option auto-setting" role="switch" aria-checked="true"
+      aria-labelledby="hide-nicks-label" aria-describedby="hide-nicks-hint">
+      <span><strong id="hide-nicks-label">Ocultar nicks no /contas</strong>
+        <small id="hide-nicks-hint">Mostra Conta #1 a Conta #4 no cartão. Seu perfil do Discord continua visível.</small>
+      </span>
+    </button>
+    <button id="link-action">Gerar código</button>
+    <button class="invite" data-action="discord">Entrar no servidor do HUB <svg><use href="#arrow"/></svg></button>
   </dialog>
   <dialog id="updates" aria-labelledby="updates-title">
     <div class="dialog-title">

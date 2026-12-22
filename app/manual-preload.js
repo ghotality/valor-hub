@@ -20,51 +20,63 @@ window.addEventListener("DOMContentLoaded", () => {
   };
   const stats = { power: "Poder", gold: "Ouro", dia: "Diamantes", frag: "Fragmentos",
     inventory: "Inventário", chests: "Baús", eggs: "Ovos" };
+  // A taxa de XP muda com frequência. Preserve os nós de texto e os
+  // atributos de todos os outros campos durante essas atualizações.
+  function write(element, value, key = "textContent") {
+    const next = String(value);
+    if (element[key] !== next) element[key] = next;
+  }
   function showInfo(entry, info) {
     const { row, slot } = entry;
     entry.flags = info?.automations;
     entry.nick = info?.nick;
     const name = row.querySelector("h2");
-    name.textContent = info?.nick || "Conta #" + slot;
-    name.title = name.textContent;
+    write(name, info?.nick || "Conta #" + slot);
+    write(name, name.textContent, "title");
     const state = row.dataset.state;
-    row.querySelector("[role=status]").textContent = !info ? labels[state] :
-      "#" + slot + (info.saved ? " · Save local" : " · Em jogo");
+    write(row.querySelector("[role=status]"), !info ? labels[state] :
+      "#" + slot + (info.saved ? " · Save local" : " · Em jogo"));
     const activity = info?.activity;
-    row.querySelector(".activity").hidden = !info;
-    row.querySelector(".king").hidden = !info;
-    row.querySelector(".king span").textContent = info?.king ?? "—";
-    row.querySelector(".mode span").textContent = activity?.mode || "Aguardando batalha";
+    if (row.hasAttribute("data-profile") !== !!info || entry.partyKey === undefined) {
+      row.querySelector(".activity").hidden = !info;
+      row.querySelector(".king").hidden = !info;
+    }
+    write(row.querySelector(".king span"), info?.king ?? "—");
+    write(row.querySelector(".mode span"), activity?.mode || "Aguardando batalha");
     const stage = row.querySelector(".stage");
-    stage.title = stage.textContent = activity?.detail || "";
+    write(stage, activity?.detail || "");
+    write(stage, stage.textContent, "title");
     const xp = row.querySelector(".xp");
     const gold = row.querySelector(".gold-rate");
-    xp.querySelector("b").textContent = activity?.xpHour || "—";
-    gold.querySelector("b").textContent = activity?.goldHour || "—";
+    write(xp.querySelector("b"), activity?.xpHour || "—");
+    write(gold.querySelector("b"), activity?.goldHour || "—");
     const history = "Média histórica da fase salva, disponível a partir de 30 segundos de registro.";
-    xp.title = activity?.saved ? history : "Média de EXP/min da campanha × 60.";
-    gold.title = activity?.saved ? history : "Média de ouro de combate por segundo registrada pelo jogo × 3.600.";
+    write(xp, activity?.measured ? "XP ganho no farm atual, incluindo o tempo entre lutas." :
+      activity?.saved ? history : "Média de EXP/min da campanha × 60.", "title");
+    write(gold, activity?.saved ? history : "Média de ouro de combate por segundo registrada pelo jogo × 3.600.", "title");
     for (const value of row.querySelectorAll("[data-stat]")) {
       const key = value.dataset.stat;
       const amount = info?.[key];
-      value.textContent = amount == null || amount === "" ? "—" : amount;
-      value.parentElement.title = key === "eggs" && info?.eggHint ? info.eggHint :
-        stats[key] + " · " + value.textContent;
+      write(value, amount == null || amount === "" ? "—" : amount);
+      write(value.parentElement, key === "eggs" && info?.eggHint ? info.eggHint :
+        stats[key] + " · " + value.textContent, "title");
     }
     const party = row.querySelector(".party");
     const key = info ? JSON.stringify(info.party || []) : "";
-    if (key === entry.partyKey) return;
+    if (!info) entry.icons = [];
+    if (info?.icons) entry.icons = info.icons;
+    if (!info?.icons && key === entry.partyKey) return;
     entry.partyKey = key;
     row.toggleAttribute("data-profile", !!info);
     party.replaceChildren();
-    for (const hero of info?.party || []) {
+    for (const [index, hero] of (info?.party || []).entries()) {
       const member = document.createElement("div");
       member.className = "member";
       member.dataset.rarity = hero.rarity ?? 0;
-      if (hero.icon) {
+      if (entry.icons?.[index]) {
         const icon = document.createElement("img");
         icon.alt = "";
-        icon.src = hero.icon;
+        icon.src = entry.icons[index];
         member.append(icon);
       }
       const title = document.createElement("strong");
@@ -103,6 +115,19 @@ window.addEventListener("DOMContentLoaded", () => {
   });
 
   let selection = "hub";
+  const lite = $("#ultra-light");
+  lite.append($("#pixel-switch").content.cloneNode(true));
+  function setLite(enabled) {
+    lite.setAttribute("aria-checked", enabled);
+    $("#lite-description").textContent = enabled ? "Ativo · Campanha sem animações" : "Equipe e inimigos com barras de vida";
+    ipcRenderer.send("hub:lite", enabled);
+  }
+  try { setLite(localStorage.getItem("hub-lite") === "on"); } catch { setLite(false); }
+  lite.addEventListener("click", () => {
+    const enabled = lite.getAttribute("aria-checked") !== "true";
+    setLite(enabled);
+    try { localStorage.setItem("hub-lite", enabled ? "on" : "off"); } catch { /* Apenas nesta sessão. */ }
+  });
   const menu = $("#hub-menu"), updates = $("#updates"), auto = $("#auto-update");
   const updateAction = $("#update-action"), ready = $("#update-ready");
   let updateState;
@@ -118,6 +143,65 @@ window.addEventListener("DOMContentLoaded", () => {
   $("#open-updates").addEventListener("click", showUpdates);
   ready.addEventListener("click", showUpdates);
   $("#updates-close").addEventListener("click", () => updates.close());
+  const linkDialog = $("#discord-link"), linkAction = $("#link-action"), linkCode = $("#link-code");
+  const hideNicks = $("#hide-nicks");
+  hideNicks.append($("#pixel-switch").content.cloneNode(true));
+  function setHiddenNames(hidden) {
+    hideNicks.setAttribute("aria-checked", String(hidden));
+    ipcRenderer.send("hub:discord-hide-nicks", hidden);
+  }
+  // Exibir os nicks publicamente exige uma escolha explícita neste HUB.
+  try { setHiddenNames(localStorage.getItem("hub-discord-hide-nicks") !== "off"); }
+  catch { setHiddenNames(true); }
+  hideNicks.addEventListener("click", () => {
+    const hidden = hideNicks.getAttribute("aria-checked") !== "true";
+    setHiddenNames(hidden);
+    try { localStorage.setItem("hub-discord-hide-nicks", hidden ? "on" : "off"); }
+    catch { /* Na próxima inicialização, volte a ocultar. */ }
+  });
+  let linkTimer, linkRevision = 0;
+  async function refreshLink(op = "status") {
+    const revision = ++linkRevision;
+    clearTimeout(linkTimer);
+    if (op !== "status") linkAction.disabled = true;
+    let state;
+    try { state = await ipcRenderer.invoke("hub:discord", op); } catch { /* Falha local. */ }
+    if (!linkDialog.open || revision !== linkRevision) return;
+    const { linked, name, code, expires, online, phase } = state || {};
+    const seconds = Math.max(0, Math.ceil((expires - Date.now()) / 1000));
+    const valid = online && !linked && code && seconds > 0;
+    const connecting = phase === "connecting";
+    write($("#link-status"), linked ? "Vinculado a @" + name :
+      online ? (valid ? "Use /conectar no Discord" : "Discord não vinculado") :
+      connecting ? "Conectando…" : phase === "storage" ? "Não foi possível proteger o vínculo neste PC." :
+      "Não foi possível acessar o serviço do HUB.");
+    $("#link-help").hidden = Boolean(linked || valid);
+    linkCode.hidden = !valid;
+    write($("#link-code code"), valid ? code : "");
+    write($("#link-code small"), valid ?
+      "Não compartilhe o código. Expira em " + Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") : "");
+    linkAction.disabled = connecting;
+    linkAction.dataset.op = !online ? "retry" : linked ? "unlink" : "issue";
+    write(linkAction, !online ? "Tentar novamente" : linked ? "Desvincular Discord" :
+      valid ? "Gerar outro código" : "Gerar código");
+    if (online || connecting) linkTimer = setTimeout(() => refreshLink(), op === "issue" ? 200 : 1000);
+  }
+  $("#open-link").addEventListener("click", () => {
+    menu.hidePopover();
+    linkAction.disabled = true;
+    $("#link-status").textContent = "Conectando…";
+    linkDialog.showModal();
+    void refreshLink();
+  });
+  linkAction.addEventListener("click", () => void refreshLink(linkAction.dataset.op));
+  $("#link-close").addEventListener("click", () => linkDialog.close());
+  linkDialog.addEventListener("close", () => {
+    clearTimeout(linkTimer);
+    ++linkRevision;
+    linkCode.hidden = true;
+    $("#link-code code").textContent = "";
+    $("#link-status").textContent = "";
+  });
   auto.addEventListener("change", () => ipcRenderer.send("hub:update", "auto", auto.checked));
   updateAction.addEventListener("click", event => {
     if (!updateState || updateAction.disabled) return;
@@ -162,7 +246,16 @@ window.addEventListener("DOMContentLoaded", () => {
   });
   const automations = $("#automations");
   const options = [...automations.querySelectorAll("[data-option]")];
+  const chestDescription = $("#chests-desc");
+  const chestHelp = chestDescription.textContent;
   const hint = automations.querySelector("[role=alert]");
+  const openSale = $("#open-sale"), editor = $("#sale-editor");
+  const rarityLabels = new Map([
+    ["comum", "Comum"], ["incomum", "Incomum"], ["raro", "Raro"],
+    ["epico", "Épico"], ["lendario", "Lendário"], ["mitico", "Mítico"],
+    ["supremo", "Supremo"], ["celestial", "Celestial"], ["divino", "Divino"],
+  ]);
+  let editingNick = null;
   let selected = rows[0];
   for (const entry of rows) {
     const tab = document.createElement("button");
@@ -177,34 +270,98 @@ window.addEventListener("DOMContentLoaded", () => {
     automations.querySelector(".accounts").append(tab);
     entry.optionTab = tab;
   }
+  function editSale(open) {
+    editingNick = open ? selected.nick : null;
+    editor.hidden = !open;
+    for (const button of options) button.hidden = open;
+    for (const entry of rows) entry.optionTab.disabled = open;
+    $("#automation-title").textContent = open ? "Venda automática" : "Automações";
+    if (!open) return;
+    for (const group of editor.querySelectorAll(".rarities")) {
+      const saved = selected.flags.sale[group.dataset.kind];
+      group.replaceChildren();
+      for (const key of selected.flags.rarities) {
+        const label = rarityLabels.get(key);
+        if (!label) continue;
+        const choice = document.createElement("button");
+        choice.dataset.rarity = key;
+        choice.textContent = label;
+        choice.setAttribute("aria-pressed", saved.includes(key));
+        choice.addEventListener("click", () => choice.setAttribute("aria-pressed", choice.ariaPressed !== "true"));
+        group.append(choice);
+      }
+    }
+  }
   function renderOptions() {
+    const { vip, sale, rarities } = selected.flags || {};
+    const available = vip && rarities?.length && rarities.every(k => rarityLabels.has(k));
+    if (editingNick && (!available || selected.nick !== editingNick)) editSale(false);
+    openSale.hidden = !available || !!editingNick;
+    openSale.disabled = !!selected.pending;
+    if (available) {
+      const count = sale.items.length + sale.heroes.length;
+      write($("#sale-status"), count ? count === 1 ? "1 seleção" : count + " seleções" : "Desligada");
+    }
+    if (editingNick) {
+      for (const button of editor.querySelectorAll("button")) button.disabled = !!selected.pending;
+    }
     for (const entry of rows) entry.optionTab.setAttribute("aria-pressed", entry === selected);
+    write(chestDescription, selected.flags && !selected.flags.vip
+      ? "Requer VIP ativo nesta conta para abrir todos os baús comuns e de masmorra de uma vez." : chestHelp);
     for (const button of options) {
-      button.disabled = !selected.flags || !!selected.pending;
+      const locked = button.dataset.option === "chests" && !selected.flags?.vip;
+      button.disabled = !selected.flags || !!selected.pending || locked;
       button.setAttribute("aria-checked", selected.flags?.[button.dataset.option] === true);
     }
     hint.textContent = selected.flags ? "" : selected.row.hasAttribute("data-connected")
       ? "Aguardando os dados da campanha nesta conta." : "Entre no jogo com esta conta para ativar as automações.";
   }
+  async function configure(key, value) {
+    const entry = selected, nick = entry.nick;
+    if (!automations.open || !entry.flags || entry.pending) return;
+    entry.pending = true;
+    renderOptions();
+    const result = await ipcRenderer.invoke("hub:automation", entry.slot, nick, key, value).catch(() => null);
+    entry.pending = false;
+    if (!entry.flags || entry.nick !== nick) return renderOptions();
+    const ok = key === "sale" ? JSON.stringify(result?.sale) === JSON.stringify(value) : result?.[key] === value;
+    if (ok) entry.flags = result;
+    if (ok && key === "sale" && selected === entry) editSale(false);
+    renderOptions();
+    if (selected === entry && !ok) hint.textContent = "Não foi possível alterar a opção. Tente novamente.";
+    if (ok && key === "sale" && selected === entry) openSale.focus();
+  }
   for (const button of options) {
     button.append($("#pixel-switch").content.cloneNode(true));
-    button.addEventListener("click", async event => {
-      if (!event.isTrusted || !automations.open || !selected.flags || selected.pending) return;
-      const entry = selected, key = button.dataset.option, nick = entry.nick;
-      const enabled = !entry.flags[key];
-      entry.pending = true;
-      renderOptions();
-      const result = await ipcRenderer.invoke("hub:automation", entry.slot, nick, key, enabled).catch(() => null);
-      entry.pending = false;
-      if (!entry.flags || entry.nick !== nick) return renderOptions();
-      const ok = result?.[key] === enabled;
-      if (ok) entry.flags = result;
-      renderOptions();
-      if (selected === entry && !ok) hint.textContent = "Não foi possível alterar a opção. Tente novamente.";
+    button.addEventListener("click", event => {
+      if (!event.isTrusted || button.disabled || !selected.flags) return;
+      const key = button.dataset.option;
+      void configure(key, !selected.flags[key]);
     });
   }
+  openSale.addEventListener("click", () => {
+    if (!selected.flags?.vip || selected.pending) return;
+    editSale(true);
+    renderOptions();
+    editor.querySelector("button").focus();
+  });
+  $("#cancel-sale").addEventListener("click", () => {
+    editSale(false);
+    renderOptions();
+    openSale.focus();
+  });
+  $("#clear-sale").addEventListener("click", () => {
+    for (const choice of editor.querySelectorAll("[data-rarity]")) choice.setAttribute("aria-pressed", "false");
+  });
+  $("#save-sale").addEventListener("click", event => {
+    if (!event.isTrusted || !editingNick || selected.nick !== editingNick || !selected.flags?.vip) return;
+    const marked = kind => [...editor.querySelectorAll('[data-kind="' + kind + '"] [aria-pressed=true]')]
+      .map(choice => choice.dataset.rarity);
+    void configure("sale", { items: marked("items"), heroes: marked("heroes") });
+  });
   $("#open-automations").addEventListener("click", () => {
     menu.hidePopover();
+    editSale(false);
     renderOptions();
     automations.showModal();
   });

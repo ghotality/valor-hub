@@ -43,9 +43,11 @@ function account(t) {
     fight(s, result) { battle = { mode: "campaign", s, result }; } };
 }
 
+const off = { team: false, farm: false, chests: false, vip: false };
+
 test("as opções começam desligadas e só mudam para a conta selecionada", async t => {
   const a = account(t), b = account(t);
-  assert.deepEqual(a.set(), { team: false, farm: false });
+  assert.deepEqual(a.set(), off);
   a.set("team");
   assert.equal(b.set().team, false);
   await b.tick();
@@ -111,6 +113,7 @@ test("avança, reconhece recuo real, compara XP/h, busca o dourado e volta à ca
   await a.tick();
   assert.deepEqual(a.moves.at(-1), [24, false]);
   a.c.partyPower = () => 105;
+  a.c.campSim = () => ({ win: 1, x: 10, d: 8 });
   await a.tick();
   assert.deepEqual(a.moves.at(-1), [29, true]);
   assert.deepEqual(a.changed, []);
@@ -198,6 +201,8 @@ test("cada derrota só conta uma vez e uma vitória cancela o recuo", async t =>
 
 test("descarta planos quando o jogador muda a equipe ou o inventário", async t => {
   const a = account(t);
+  let now = 1800000000000;
+  t.mock.method(Date, "now", () => now);
   a.set("team");
   const pending = a.tick();
   a.state.heroes[1].ab = [3, 4];
@@ -205,6 +210,9 @@ test("descarta planos quando o jogador muda a equipe ou o inventário", async t 
   await pending;
   assert.deepEqual(a.changed, []);
   assert.deepEqual(a.state.heroes[1].ab, [3, 4]);
+  await a.tick();
+  assert.deepEqual(a.changed, [], "não repetir imediatamente a análise descartada");
+  now += 600000;
   await a.tick();
   assert.equal(a.changed.length, 1);
 });
@@ -219,23 +227,236 @@ test("um time incompleto recebe reservas e skills sem remover os itens fixados",
   assert.deepEqual(a.state.heroes[0].ab, [1, 3]);
 });
 
-test("após uma troca de login, não reaplica as opções do perfil anterior", async t => {
-  const a = account(t);
+function mockStorage(t) {
   const store = new Map();
   const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
     getItem: key => store.get(key) || null, setItem: (key, value) => store.set(key, value),
+    removeItem: key => store.delete(key),
   }});
   t.after(() => {
     if (previous) Object.defineProperty(globalThis, "localStorage", previous);
     else delete globalThis.localStorage;
   });
+}
+
+test("após uma troca de login, não reaplica as opções do perfil anterior", async t => {
+  mockStorage(t);
+  const a = account(t);
   a.set("farm");
   a.c.account = () => "segundo";
-  assert.deepEqual(a.set(), { team: false, farm: false });
+  assert.deepEqual(a.set(), off);
   a.set("team");
   a.c.account = () => "a";
-  assert.deepEqual(a.set(), { team: false, farm: true });
+  assert.deepEqual(a.set(), { ...off, farm: true });
+});
+
+function chestAccount(t) {
+  const a = account(t);
+  let now = 1800000000000;
+  t.mock.method(Date, "now", () => now);
+  a.elapse = ms => { now += ms; };
+  a.waits = {};
+  a.batches = a.dismissed = 0;
+  Object.assign(a.state, { chests: { branco: 4, dourado: 2 }, dchests: [{c: "azul", slot: "arma"}] });
+  Object.assign(a.c, {
+    vipOn: () => true, chestRoomMsg: () => "", chestBusy: () => false, chestWaits: () => a.waits,
+    vipOpenAll: async () => {
+      a.batches++;
+      a.state.chests = {};
+      a.state.dchests = [];
+    },
+    closeChestResults: () => { a.dismissed++; },
+  });
+  return a;
+}
+
+test("exige VIP na ativação e em cada lote, inclusive após expirar", async t => {
+  const a = chestAccount(t);
+  assert.deepEqual(a.set(), { ...off, vip: true });
+  a.c.vipOn = () => false;
+  assert.deepEqual(a.set("chests"), off);
+  a.c.vipOn = () => true;
+  await a.tick();
+  assert.equal(a.batches, 0);
+  assert.equal(a.set("chests").chests, true);
+  a.c.vipOn = () => false;
+  await a.tick();
+  assert.deepEqual(a.set(), off);
+  assert.equal(a.batches, 0);
+  a.c.vipOn = () => true;
+  a.elapse(10000);
+  await a.tick();
+  assert.equal(a.batches, 1);
+  assert.equal(a.dismissed, 1);
+  assert.deepEqual(a.moves, []);
+  a.c.vipOpenAll = undefined;
+  assert.deepEqual(a.set(), off);
+});
+
+test("aguarda o maior prazo de abertura do lote e ignora o relógio de drop", async t => {
+  const a = chestAccount(t);
+  a.waits.dourado = { at: Date.now(), min: 1 };
+  a.waits.azul = { at: Date.now(), min: 2 };
+  a.waits.vermelho = { at: Date.now(), min: 99 };
+  a.set("chests");
+  await a.tick();
+  a.elapse(60000);
+  await a.tick();
+  assert.equal(a.batches, 0);
+  a.elapse(60000);
+  await a.tick();
+  assert.equal(a.batches, 1);
+  a.elapse(60000);
+  await a.tick();
+  assert.equal(a.batches, 1);
+});
+
+test("baús aguardam janelas, espaço e outras aberturas sem parar o farm", async t => {
+  const a = chestAccount(t);
+  a.set("chests");
+  a.c.paused = () => true;
+  await a.tick();
+  a.c.paused = () => false;
+  a.c.chestBusy = () => true;
+  a.elapse(10000);
+  await a.tick();
+  a.c.chestBusy = () => false;
+  a.c.chestRoomMsg = dungeonOnly => dungeonOnly ? "" : "Sem espaço para heróis";
+  a.set("farm");
+  a.fight(29, "lose");
+  a.elapse(10000);
+  await a.tick();
+  assert.equal(a.batches, 0);
+  assert.deepEqual(a.moves, [[24, false]]);
+  a.state.chests = {};
+  a.elapse(10000);
+  await a.tick();
+  assert.equal(a.batches, 1);
+});
+
+test("não inicia lotes paralelos nem fecha janelas de outra conta", async t => {
+  const a = chestAccount(t);
+  let done;
+  a.c.vipOpenAll = () => new Promise(resolve => { a.batches++; done = resolve; });
+  a.set("chests");
+  const pending = a.tick();
+  a.elapse(90000);
+  await a.tick();
+  assert.equal(a.batches, 1);
+  a.c.account = () => "outra";
+  assert.equal(a.set().chests, false);
+  a.state.chests = {};
+  done();
+  await pending;
+  assert.equal(a.dismissed, 0);
+});
+
+test("respeita prazo após lote parcial e evita insistir após falhas", async t => {
+  const a = chestAccount(t);
+  a.c.vipOpenAll = async () => {
+    if (++a.batches > 1) throw Error("indisponível");
+    a.state.chests.branco--;
+    a.waits.branco = { at: Date.now(), min: 3 };
+  };
+  a.set("chests");
+  await a.tick();
+  a.elapse(60000);
+  await a.tick();
+  assert.equal(a.batches, 1);
+  a.elapse(120000);
+  await a.tick();
+  a.set("chests", false);
+  a.set("chests");
+  a.elapse(30000);
+  await a.tick();
+  assert.equal(a.batches, 2);
+  assert.equal(a.dismissed, 1);
+  a.set("chests", false);
+  a.elapse(60000);
+  await a.tick();
+  assert.equal(a.batches, 2);
+});
+
+test("restaura a opção e o prazo por perfil sem depender da sessão anterior", async t => {
+  mockStorage(t);
+  const a = chestAccount(t);
+  a.set("chests");
+  a.c.vipOpenAll = async () => {
+    a.waits.branco = { at: Date.now(), min: 3 };
+  };
+  await a.tick();
+  a.c.chestWaits = () => ({});
+  a.c.vipOpenAll = async () => { a.batches++; };
+  const restored = createCampaign(a.c);
+  t.after(() => restored.sync(null));
+  assert.equal(restored.sync("Lua").chests, true);
+  a.elapse(2 * 60000);
+  await restored.tick();
+  assert.equal(a.batches, 0);
+  a.c.account = () => "segunda";
+  assert.equal(restored.sync("Lua").chests, false);
+  restored.sync("Lua", "chests", true);
+  await restored.tick();
+  assert.equal(a.batches, 1);
+  a.c.account = () => "a";
+  restored.sync("Lua");
+  a.elapse(60000);
+  await restored.tick();
+  assert.equal(a.batches, 2);
+});
+
+test("venda é opcional, vinculada ao VIP e só aceita raridades disponíveis por perfil", async t => {
+  mockStorage(t);
+  const a = chestAccount(t);
+  a.c.saleKeys = () => ["comum", "incomum", "raro", "epico"];
+  const sale = { items: ["comum", "raro"], heroes: ["epico"] };
+  const none = { items: [], heroes: [] };
+  assert.deepEqual(a.set().sale, none);
+  assert.equal(a.set("sale", { items: ["divino"], heroes: [] }), null);
+  assert.equal(a.set("sale", { items: ["comum", "comum"], heroes: [] }), null);
+  assert.equal(a.set("sale", { items: [3] }), null);
+  a.c.vipOn = () => false;
+  assert.equal(a.set("sale", sale), null);
+  a.c.vipOn = () => true;
+  assert.deepEqual(a.set().sale, none);
+  assert.deepEqual(a.set("sale", sale).sale, sale);
+  await a.tick();
+  assert.equal(a.batches, 0);
+  const reopened = createCampaign(a.c);
+  t.after(() => reopened.sync(null));
+  assert.deepEqual(reopened.sync("Lua").sale, sale);
+  a.c.account = () => "segunda";
+  assert.deepEqual(reopened.sync("Lua").sale, none);
+  a.c.account = () => "a";
+  assert.deepEqual(reopened.sync("Lua", "sale", none).sale, none);
+});
+
+test("não vende se o VIP, a conta ou a seleção mudar durante a abertura", async t => {
+  const a = chestAccount(t);
+  const sales = [];
+  a.c.saleKeys = () => ["comum", "incomum", "raro"];
+  a.c.sellBatch = (batch, rules) => sales.push({ batch, rules });
+  const rules = { items: ["raro"], heroes: [] };
+  for (const change of ["vip", "perfil", "seleção", "desligar", "normal"]) {
+    a.c.vipOn = () => true;
+    a.c.account = () => "a";
+    a.set("chests");
+    a.set("sale", rules);
+    a.state.chests = { branco: 1 };
+    a.c.vipOpenAll = async selling => {
+      assert.equal(selling, true);
+      if (change === "vip") a.c.vipOn = () => false;
+      if (change === "perfil") a.c.account = () => "b";
+      if (change === "seleção") a.set("sale", { items: [], heroes: [] });
+      if (change === "desligar") a.set("chests", false);
+      a.state.chests = {};
+      return change;
+    };
+    a.elapse(60000);
+    await a.tick();
+  }
+  assert.deepEqual(sales, [{ batch: "normal", rules }]);
 });
 
 test("recalcula o farm periodicamente e quando muda a equipe, sem adiar o chefe", async t => {
@@ -267,18 +488,69 @@ test("recalcula o farm periodicamente e quando muda a equipe, sem adiar o chefe"
   assert.deepEqual(a.moves.at(-1), [29, true]);
 });
 
-test("mantém a análise ativa para itens novos e para um mundo recém-liberado", async t => {
+test("analisa ao ligar e aplica os itens novos no próximo ciclo de 10 minutos por conta", async t => {
+  const start = 1800000000000;
+  let now = start;
+  t.mock.method(Date, "now", () => now);
   const a = account(t);
+  const state = t.mock.method(a.c, "state");
+  const runs = t.mock.method(a.c, "campSim");
   a.set("team");
   await a.tick();
   assert.ok(a.visited.has(29));
+  const initial = runs.mock.callCount();
+  const reads = state.mock.callCount();
   a.state.items.push({ id: 50, s: "arma" });
+  a.state.prog.max = 30;
+  a.state.heroes[5].lv++;
+  a.c.partyPower = () => 150;
+  for (let s = 1; s < 600; s++) {
+    now = start + s * 1000;
+    await a.tick();
+  }
+  assert.equal(state.mock.callCount(), reads, "não consultar o jogo entre análises");
+  assert.equal(runs.mock.callCount(), initial);
+  assert.ok(!a.c.partyHeroes().some(h => h.eq.arma === 50));
+  now = start + 600000;
+  a.c.paused = () => true;
+  await a.tick();
+  assert.equal(runs.mock.callCount(), initial);
+  a.c.paused = () => false;
   await a.tick();
   assert.ok(a.c.partyHeroes().some(h => h.eq.arma === 50));
-  a.state.prog.max = 30;
-  await a.tick();
   assert.ok(a.visited.has(39));
   assert.deepEqual(a.moves, []);
+  const second = runs.mock.callCount();
+  now += 600000;
+  await a.tick();
+  assert.ok(runs.mock.callCount() > second, "revisar mesmo sem mudanças");
+});
+
+test("alternar o farm durante a análise não cancela a equipe por 10 minutos", async t => {
+  const a = account(t);
+  a.set("team");
+  const pending = a.tick();
+  a.set("farm");
+  await pending;
+  assert.equal(a.changed.length, 1);
+});
+
+test("o farm acompanha o chefe e o baú sem varrer o inventário entre análises de equipe", async t => {
+  const a = account(t);
+  a.set("team");
+  await a.tick();
+  const calc = t.mock.method(a.c, "heroCalc");
+  const items = a.state.items;
+  Object.defineProperty(a.state, "items", { get() { assert.fail("consulta ao inventário"); } });
+  a.set("farm");
+  a.fight(29, "lose");
+  await a.tick();
+  assert.deepEqual(a.moves.at(-1), [24, false]);
+  a.state.play = 1200;
+  items.push({ id: 51, s: "arma" });
+  await a.tick();
+  assert.deepEqual(a.moves.at(-1), [19, false]);
+  assert.equal(calc.mock.callCount(), 0);
 });
 
 test("o relógio do baú usa o tempo do jogo e o farm volta mesmo se o chefe não der o baú", async t => {
@@ -296,4 +568,393 @@ test("o relógio do baú usa o tempo do jogo e o farm volta mesmo se o chefe nã
   await a.tick();
   await a.tick();
   assert.deepEqual(a.moves, [[24, false], [19, false], [24, false]]);
+});
+
+function cycle(t) {
+  let now = 1800000000000;
+  t.mock.method(Date, "now", () => now);
+  const a = account(t);
+  a.next = ms => { now += ms; };
+  a.c.bossWorthy = () => false;
+  a.start = async () => {
+    a.set("team");
+    await a.tick();
+    a.set("farm");
+    a.fight(29, "lose");
+    await a.tick();
+    assert.deepEqual(a.moves.at(-1), [24, false]);
+    await a.tick();
+  };
+  return a;
+}
+
+function pairedParty(t) {
+  const a = cycle(t);
+  a.c.AGENTS = ["mare", "brisa", "vespera", "torque", "lotus"].map((id, i) =>
+    ({id, role: ["tank", "dps", "dps", "buffer", "healer"][i]}));
+  a.state.heroes.length = 5;
+  a.boss = "02-32-03-41-13";
+  a.wave = "02-32-23-41-02";
+  a.skills = (team = a.c.partyHeroes()) => team.map(h => h.ab.join("")).join("-");
+  a.state.heroes.forEach((h,i) => { h.ab = a.boss.split("-")[i].split("").map(Number); });
+  a.c.campSim = (team, seed, stage) => ({win: stage !== 29, d: 25,
+    x: stage === 24 ? (a.skills(team) === a.wave ? 108 : 100) : 10});
+  return a;
+}
+
+test("na mesma formação usa a sinergia de XP, aguarda o fim da luta e restaura o chefe", async t => {
+  const a = pairedParty(t);
+  await a.start();
+  assert.equal(a.skills(), a.wave);
+  a.next(1800001);
+  a.c.battle().time = 44;
+  await a.tick();
+  assert.equal(a.state.prog.cur, 24);
+  a.fight(24, "win");
+  await a.tick();
+  assert.equal(a.skills(), a.boss);
+  assert.deepEqual(a.moves.at(-1), [29, true]);
+});
+
+test("a troca de habilidades para o dourado é reversível e uma edição manual sobrevive ao desligamento", async t => {
+  const a = pairedParty(t);
+  a.c.bossWorthy = stage => stage === 19;
+  await a.start();
+  assert.equal(a.skills(), a.wave);
+  a.state.play = 1200;
+  await a.tick();
+  assert.equal(a.state.prog.cur, 19);
+  assert.equal(a.skills(), a.boss);
+  a.state.cd.dourado = 2100;
+  await a.tick();
+  assert.equal(a.skills(), a.wave);
+  a.state.heroes[2].ab = [4, 2];
+  a.set("team", false);
+  assert.equal(a.skills(), "02-32-42-41-13");
+});
+
+test("recarregar durante o farm devolve as skills no perfil certo antes de subir", async t => {
+  mockStorage(t);
+  const a = pairedParty(t);
+  await a.start();
+  assert.equal(a.skills(), a.wave);
+  a.set();
+  const fresh = createCampaign(a.c);
+  t.after(() => fresh.sync(null));
+  fresh.sync("Lua", null, null, 10000);
+  await fresh.tick();
+  assert.equal(a.skills(), a.boss);
+  assert.equal(a.state.prog.cur, 29);
+  assert.equal(localStorage.getItem("valor-hub:kit:a:Lua"), null);
+});
+
+test("uma vitória no chefe não compensa perder a onda anterior", async t => {
+  const a = account(t);
+  a.c.campSim = (team, seed, s) => {
+    const alternate = team.some(h => h.id === 6);
+    return {win: s === 29 ? alternate : !alternate, d: 10, x: 10};
+  };
+  a.set("team");
+  await a.tick();
+  assert.deepEqual(a.state.party, [1,2,3,4,5]);
+});
+
+test("sinergia conjunta passa pela confirmação mesmo se os três primeiros testes empatarem", async t => {
+  const a = pairedParty(t);
+  a.state.heroes.forEach(h => { h.ab = [0,1]; });
+  a.c.campSim = (team, seed, s) => ({win: s !== 29 || (seed >= 582771 && a.skills(team) === a.boss), x: 5, d: 10});
+  a.set("team");
+  await a.tick();
+  assert.equal(a.skills(), a.boss);
+});
+
+test("avalia um kit de revanche durante o farm sem tocar na equipe até a hora do chefe", async t => {
+  const a = pairedParty(t);
+  await a.start();
+  const retry = "20-32-03-41-13";
+  const simulate = a.c.campSim;
+  a.c.campSim = (team, seed, s) => s === 29 ? {win: a.skills(team) === retry, x: 5, d: 10} : simulate(team, seed, s);
+  await a.tick();
+  assert.equal(a.skills(), a.wave);
+  a.next(120001);
+  await a.tick();
+  assert.equal(a.skills(), retry);
+  assert.equal(a.state.prog.cur, 29);
+  a.state.prog.max = 30;
+  a.state.prog.cur = 30;
+  a.fight(30);
+  await a.tick();
+  assert.equal(a.skills(), a.boss);
+});
+
+test("poder de farm maior não antecipa revanche com zero vitórias e não dispara cálculos a cada tick", async t => {
+  const a = cycle(t);
+  a.set("farm");
+  a.fight(29, "lose");
+  await a.tick();
+  const runs = t.mock.method(a.c, "campSim");
+  a.c.partyPower = () => 120;
+  await a.tick();
+  assert.ok(runs.mock.callCount() > 0);
+  const count = runs.mock.callCount();
+  for (let i = 0; i < 90; i++) { a.next(1000); await a.tick(); }
+  assert.equal(runs.mock.callCount(), count);
+  assert.deepEqual(a.moves, [[24, false]]);
+});
+
+test("a busca avançada limita as fases e confirma as melhores antes de escolher", async t => {
+  const a = account(t);
+  a.state.prog.max = a.state.prog.cur = 999;
+  const seen = new Set();
+  let runs = 0;
+  a.c.campSim = (team, seed, s) => {
+    if (s < 999) { seen.add(s); runs++; }
+    return { win: s < 999, x: s === 899 ? 20 : 10, d: 10 };
+  };
+  a.set("farm");
+  a.fight(999, "lose");
+  await a.tick();
+  assert.equal(a.state.prog.cur, 899);
+  assert.equal(seen.size, 60);
+  assert.ok(runs <= 420);
+});
+
+test("o XP real desconta o intervalo entre lutas e corrige o destino de farm", async t => {
+  const a = cycle(t);
+  a.state.heroes.forEach(h => { h.txp = 0; });
+  a.c.campSim = (_, seed, s) => ({win: s !== 29, d: 10, x: s === 24 ? 100 : s === 21 ? 90 : 2});
+  a.set("farm");
+  a.fight(29, "lose");
+  await a.tick();
+  for (let i = 0; i < 19; i++) {
+    a.next(20000);
+    a.state.heroes.forEach(h => { h.txp += 100; });
+    await a.tick();
+  }
+  assert.equal(a.set().measuredXp, 18000);
+  for (let i = 0; i < 11; i++) {
+    a.next(20000);
+    a.state.heroes.forEach(h => { h.txp += 100; });
+    await a.tick();
+  }
+  assert.equal(a.state.prog.cur, 21);
+  assert.equal(a.set().measuredXp, undefined);
+});
+
+test("alterna o pet de combate e o de XP sem pegar o pet de uma expedição", async t => {
+  const a = cycle(t);
+  a.state.heroes[5].ex = true;
+  a.state.heroes[5].pt = "ocupado";
+  a.state.pets = { luta: {r:3}, bonus: {r:4,ln:["xp"]}, ocupado:{r:7,ln:["xp"]} };
+  for (let i=0;i<4;i++) a.state.pets["dano"+i] = {r:2};
+  a.c.heroCalc = h => ({power: 10 + (h.pt === "luta" ? 20 : h.pt?.startsWith("dano") ? 10 : 0)});
+  a.c.campSim = (team, seed, s) => ({win: s < 29, d: 10,
+    x: s === 24 ? (team.some(h => h.pt === "bonus") ? 120 : 100) : 5});
+  await a.start();
+  const pets = () => a.c.partyHeroes().map(h => h.pt);
+  assert.ok(pets().includes("bonus"));
+  assert.equal(new Set(pets()).size, 5);
+  a.set("farm", false);
+  assert.ok(!pets().includes("bonus"));
+  assert.ok(pets().includes("luta"));
+  assert.equal(a.state.heroes[5].pt, "ocupado");
+});
+
+test("a peça de XP volta à mochila e o item de dano só entra na revanche validada", async t => {
+  const a = cycle(t);
+  const items = a.state.items = [
+    {id: 80, s:"idolo", eq:2}, {id:81, s:"idolo", idl:[{k:"xpGain",v:.15}]},
+    {id:82, s:"idolo", idl:[{k:"bossDmg",v:.25}]}, {id:83, s:"idolo", pn:1, idl:[{k:"xpGain",v:.5}]}];
+  a.state.heroes[1].eq.idolo = 80;
+  a.c.SLOTS = ["idolo"];
+  a.c.equipItem = (h, it) => {
+    const old = items.find(i => i.id === h.eq.idolo);
+    if (old) old.eq = null;
+    h.eq.idolo = it.id;
+    it.eq = h.id;
+  };
+  a.c.campSim = (team, seed, s) => {
+    const ring = team[1].eq.idolo;
+    return {win: s < 29 || ring === 82, d:10, x:s === 24 ? (ring === 81 ? 130 : 100) : 5};
+  };
+  await a.start();
+  assert.equal(a.state.heroes[1].eq.idolo, 81);
+  await a.tick();
+  a.next(120001);
+  await a.tick();
+  assert.equal(a.state.heroes[1].eq.idolo, 82);
+  a.set("team", false);
+  assert.equal(a.state.heroes[1].eq.idolo, 80);
+  assert.ok(!items.slice(1).some(it => it.eq));
+});
+
+function trainingParty(t) {
+  const a = cycle(t);
+  const h = a.state.heroes[5];
+  h.r = 5;
+  h.lv = 5;
+  a.state.heroes.forEach(h => { h.txp = 12000; });
+  a.c.xpReq = () => 1000;
+  a.c.heroInUse = () => false;
+  a.c.campSim = (team, seed, stage) => ({win: stage < 29 || team.some(h => h.id === 6 && h.lv >= 15),
+    x: stage === 24 ? 100 : 5, d: 10});
+  return a;
+}
+
+test("treina uma reserva com potencial sem gastar recursos e devolve os titulares", async t => {
+  const a = trainingParty(t);
+  const h = a.state.heroes[5];
+  await a.start();
+  assert.ok(a.state.party.includes(6));
+  assert.ok(a.state.party.includes(1) && a.state.party.includes(3));
+  assert.equal(h.lv, 5);
+  a.next(30 * 60000);
+  await a.tick();
+  assert.deepEqual(a.state.party, [1,2,3,4,5]);
+  assert.deepEqual(h.ab,[0,1]);
+  assert.equal(a.state.prog.cur, 29);
+});
+
+test("reabrir em treino de reserva recupera o quinteto sem consumir XP ou itens", async t => {
+  mockStorage(t);
+  const a = trainingParty(t);
+  await a.start();
+  assert.ok(a.state.party.includes(6));
+  const fresh = createCampaign(a.c);
+  t.after(() => fresh.sync(null));
+  fresh.sync("Lua", null, null, 10000);
+  await fresh.tick();
+  assert.deepEqual(a.state.party, [1,2,3,4,5]);
+  assert.ok(a.state.heroes.every(h => h.txp === 12000));
+  assert.deepEqual(a.state.items, []);
+});
+
+test("não escala reserva ocupada nem aceita queda de XP superior a 10%", async t => {
+  const a = trainingParty(t);
+  a.c.heroInUse = h => h.id === 6;
+  await a.start();
+  assert.deepEqual(a.state.party, [1,2,3,4,5]);
+  a.c.heroInUse = () => false;
+  const original = a.c.campSim;
+  a.c.campSim = (team, seed, s) => {
+    const row = original(team, seed, s);
+    if (s === 24 && team.some(h => h.id === 6)) row.x *= .7;
+    return row;
+  };
+  a.next(10 * 60000);
+  await a.tick();
+  assert.deepEqual(a.state.party, [1,2,3,4,5]);
+});
+
+test("a reavaliação de dez minutos prepara melhorias sem equipar no meio do farm", async t => {
+  const a = pairedParty(t);
+  await a.start();
+  await a.tick();
+  a.state.items.push({id: 75, s: "arma"});
+  const old = a.c.campSim;
+  a.c.campSim = (team, seed, s) => s === 29 && team.some(h => h.eq.arma === 75) ?
+    {win: 1, d: 8, x: 100} : old(team, seed, s);
+  a.next(10 * 60000);
+  await a.tick();
+  assert.equal(a.skills(), a.wave);
+  assert.ok(!a.state.items[0].eq);
+  a.next(20 * 60000);
+  await a.tick();
+  assert.ok(a.state.items[0].eq);
+  assert.equal(a.state.prog.cur, 29);
+});
+
+test("desligar o farm durante a simulação de XP descarta a troca e o treino", async t => {
+  const a = pairedParty(t);
+  a.set("team");
+  await a.tick();
+  a.set("farm");
+  a.fight(29, "lose");
+  await a.tick();
+  const task = a.tick();
+  a.set("farm", false);
+  await task;
+  assert.equal(a.skills(), a.boss);
+  assert.deepEqual(a.moves, [[24, false]]);
+});
+
+test("o farm por conta própria nunca altera skills, pets, titulares ou equipamento", async t => {
+  const a = pairedParty(t);
+  const before = structuredClone(a.state.heroes);
+  a.set("farm");
+  a.fight(29, "lose");
+  await a.tick();
+  await a.tick();
+  a.next(30 * 60000);
+  await a.tick();
+  assert.deepEqual(a.state.heroes, before);
+  assert.equal(a.changed.length, 0);
+});
+
+function saleFixture() {
+  const { chestSales } = require("../app/campaign");
+  const keys = ["comum", "incomum", "raro", "epico", "lendario", "mitico", "supremo", "celestial", "divino"];
+  const reward = (type, r, id, extra) => ({ type, kept: true, obj: { r, id }, ...extra });
+  const out = keys.flatMap((_, i) => [reward("item", i, 100 + i), reward("hero", i, 200 + i)]);
+  out.push(reward("item", 2, 1), reward("hero", 2, 2), reward("hero", 2, 3),
+    reward("item", 2, 4, { mail: true }), reward("hero", 2, 5, { kept: false }),
+    reward("item", 2, 6, { sold: true }), reward("other", 2, 7));
+  const ctx = {
+    S: { items: [{ id: 1 }], heroes: [{ id: 2 }], party: [3] }, SLOTS: ["arma"],
+    CXG: { sellR: new Set([0]) }, document: { querySelector: () => ({ isConnected: true }) },
+    RAR: keys.map(key => ({ key })), rarVis: () => ctx.RAR, mkAsPref: () => ({ h: 5 }),
+    calls: 0, sold: [], cxgShow: rewards => { ctx.CXG.res = rewards; ctx.CXG.on = true; },
+    cxgSellList: () => ctx.CXG.res.flatMap(box => box.out.map(o => ({ o, r: o.obj.r }))),
+    cxgSellDo(mode) {
+      assert.equal(mode, "sel");
+      ctx.sold = ctx.cxgSellList().filter(({ r }) => ctx.CXG.sellR.has(r)).map(({ o }) => o.obj.id);
+    },
+    async vipOpenAll() {
+      ctx.calls++;
+      ctx.CXG.wait = true;
+      assert.equal(ctx.mkAsPref().h, -1);
+      assert.equal(ctx.mkAsPref().i.arma, -1);
+      ctx.CXG.wait = false;
+      ctx.cxgShow([{ out }], { k: "branco" });
+    },
+  };
+  const api = require("node:vm").runInNewContext("(" + chestSales.toString() + ")()", ctx);
+  return { api, ctx, keys };
+}
+
+test("venda VIP separa as 100 combinações de raridade ou nenhuma em cada categoria", async () => {
+  const { api, ctx, keys } = saleFixture();
+  const batch = await api.vipOpenAll(true);
+  const original = ctx.CXG.sellR;
+  for (const item of [null, ...keys]) for (const hero of [null, ...keys]) {
+    ctx.sold = [];
+    api.sellBatch(batch, { items: item ? [item] : [], heroes: hero ? [hero] : [] });
+    const expected = [];
+    if (item) expected.push(100 + keys.indexOf(item));
+    if (hero) expected.push(200 + keys.indexOf(hero));
+    assert.deepEqual(Array.from(ctx.sold).sort(), expected);
+    assert.equal(ctx.CXG.res, batch.rewards);
+    assert.equal(ctx.CXG.sellR, original);
+    assert.equal(ctx.mkAsPref().h, 5);
+  }
+});
+
+test("não abre sem filtros seguros nem vende se a tabela ou o lote mudar", async () => {
+  const { api, ctx } = saleFixture();
+  const rules = { items: ["raro"], heroes: ["raro"] };
+  ctx.rarVis = () => [];
+  await api.vipOpenAll(true);
+  await api.vipOpenAll(false);
+  ctx.rarVis = () => ctx.RAR.slice(1);
+  await api.vipOpenAll(true);
+  assert.equal(ctx.calls, 0);
+  ctx.rarVis = () => ctx.RAR;
+  const batch = await api.vipOpenAll(true);
+  ctx.RAR.reverse();
+  api.sellBatch(batch, rules);
+  assert.deepEqual(ctx.sold, []);
+  ctx.RAR.reverse();
+  ctx.CXG.res = [...batch.rewards];
+  api.sellBatch(batch, rules);
+  assert.deepEqual(ctx.sold, []);
 });
