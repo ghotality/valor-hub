@@ -292,40 +292,10 @@ window.addEventListener("DOMContentLoaded", () => {
       }
     }
   }
-  const reserves = $("#reserves"), reserveList = $("#reserve-list");
-  let lastReport, lastProfile;
-  function renderReserves(report) {
-    reserves.hidden = !report || !!editingNick;
-    const profile = JSON.stringify([selected.slot, selected.nick]);
-    if (lastProfile !== profile || !report) {
-      reserves.open = false;
-      lastProfile = profile;
-      lastReport = null;
-      reserveList.replaceChildren();
-    }
-    if (!report) return;
-    const key = JSON.stringify(report);
-    if (lastReport === key) return;
-    lastReport = key;
-    write($("#reserve-count"), report.rows.length + "/" + report.total);
-    const list = report.rows.map(row => {
-      const p = document.createElement("p"), title = document.createElement("strong");
-      const detail = document.createElement("small");
-      title.textContent = row.hero + " (Nv. " + row.from + ") × " + row.holder + " (Nv. " + row.current + ")";
-      const result = row.level == null ? "Sem vantagem até o Nv. " + row.limit :
-        row.level === row.from ? "Já supera o titular" : "Supera no Nv. " + row.level + " (estimativa)";
-      detail.textContent = result + " · Ambos no Nv. " + row.ref + (row.sameLevel ? " — reserva superior" : " — sem vantagem");
-      p.append(title, detail);
-      return p;
-    });
-    if (report.rows.length < report.total) list.push("Simulando em segundo plano…");
-    reserveList.replaceChildren(...list);
-  }
   function renderOptions() {
     const { vip, sale, rarities } = selected.flags || {};
     const available = vip && rarities?.length && rarities.every(k => rarityLabels.has(k));
     if (editingNick && (!available || selected.nick !== editingNick)) editSale(false);
-    renderReserves(selected.flags?.reserves);
     openSale.hidden = !available || !!editingNick;
     openSale.disabled = !!selected.pending;
     if (available) {

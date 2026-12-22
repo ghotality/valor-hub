@@ -39,7 +39,7 @@ function account(t) {
   const controller = createCampaign(c);
   const set = (key, enabled = true) => controller.sync("Lua", key, enabled);
   t.after(() => controller.sync(null));
-  return { c, state, moves, changed, visited, set, tick: controller.tick,
+  return { c, state, moves, changed, visited, set, tick: controller.tick, projected: () => controller.projections,
     fight(s, result) { battle = { mode: "campaign", s, result }; } };
 }
 
@@ -799,8 +799,9 @@ function reserveParty(t) {
 
 async function projections(a) {
   for (let i = 0; i < 500; i++) {
-    const result = a.set().reserves;
-    if (result && result.rows.length === result.total) return result.rows;
+    const result = a.projected();
+    const total = a.state.heroes.filter(h => !h.ex && !a.state.party.includes(h.id)).length;
+    if (result?.length === total) return result;
     await new Promise(resolve => setTimeout(resolve, 5));
   }
   assert.fail("A projeção não terminou");
@@ -829,8 +830,11 @@ test("estima o primeiro nível sem escalar a reserva nem interromper o farm", as
   await a.start();
   const before = structuredClone(a.state);
   const moves = a.moves.length, swaps = a.changed.length;
-  assert.deepEqual(await projections(a), [{ hero:"vespera", from:5, holder:"brisa", current:20,
-    ref:20, sameLevel:true, level:15, limit:40 }]);
+  const [row] = await projections(a);
+  assert.equal(row.level,15);
+  assert.equal(row.sameLevel,true);
+  assert.equal(row.out,2);
+  assert.equal(a.set().reserves,undefined);
   assert.deepEqual(a.state, before);
   assert.equal(a.moves.length, moves);
   assert.equal(a.changed.length, swaps);
@@ -864,8 +868,8 @@ test("testa todas as raridades e funções, inclusive além da quarta reserva, c
   await a.tick();
   const rows = await projections(a);
   assert.equal(rows.length,6);
-  assert.equal(rows.find(row=>row.hero==="extra4").level,17);
-  assert.ok(rows.filter(row=>row.hero!=="extra4").every(row=>row.level===null));
+  assert.equal(rows.find(row=>row.id===11).level,17);
+  assert.ok(rows.filter(row=>row.id!==11).every(row=>row.level===null));
   assert.deepEqual([...equal].filter(Boolean).sort((a,b)=>a-b), [6,7,8,9,10,11]);
   assert.deepEqual(heroes[10].eq,{});
   assert.deepEqual(heroes[10].ab,[0,1]);
@@ -881,7 +885,7 @@ test("compara com o titular real mesmo quando o nível de referência é diferen
   a.set("team");
   await a.tick();
   const [row] = await projections(a);
-  assert.equal(row.current,11);
+  assert.equal(row.out,2);
   assert.equal(row.sameLevel,false);
   assert.equal(row.level,14);
 });
@@ -897,7 +901,7 @@ test("mantém a campanha livre, reutiliza projeções e cancela ao desligar ou m
   a.set("team");
   await a.tick();
   assert.equal(runs,0);
-  assert.equal(a.set().reserves.rows.length,0);
+  assert.equal(a.projected().length,0);
   await projections(a);
   const count = runs;
   assert.ok(count>0);
@@ -906,13 +910,40 @@ test("mantém a campanha livre, reutiliza projeções e cancela ao desligar ou m
   await projections(a);
   assert.equal(runs,count);
   a.set("team",false);
-  assert.equal(a.set().reserves,undefined);
+  assert.equal(a.projected(),undefined);
   a.set("team");
   await a.tick();
   a.c.account = () => "outro";
-  assert.equal(a.set().reserves, undefined);
+  a.set();
+  assert.equal(a.projected(), undefined);
   await new Promise(resolve=>setTimeout(resolve,30));
   assert.equal(runs,count);
+});
+
+test("usa o par projetado só após atingir o nível e confirmar o ganho na equipe real", async t => {
+  const a = reserveParty(t);
+  let allowed = true;
+  a.c.campSim = (team, seed, stage) => {
+    const good = team.some(h => h.id === 6 && h.lv >= 15 && String(h.ab) === "4,3");
+    return { win:stage===29 ? good : !good || allowed, x:10, d:10 };
+  };
+  a.set("team");
+  await a.tick();
+  const [row] = await projections(a);
+  assert.equal(row.level,15);
+  assert.deepEqual(row.skills,[4,3]);
+  assert.deepEqual(a.state.party,[1,2,3,4,5]);
+  a.state.heroes[5].lv = 15;
+  allowed = false;
+  a.next(600000);
+  await a.tick();
+  assert.deepEqual(a.state.party,[1,2,3,4,5], "perdeu a onda anterior");
+  await projections(a);
+  allowed = true;
+  a.next(600000);
+  await a.tick();
+  assert.deepEqual(a.state.party,[1,6,3,4,5]);
+  assert.deepEqual(a.state.heroes[5].ab,[4,3]);
 });
 
 test("a reavaliação de dez minutos prepara melhorias sem equipar no meio do farm", async t => {

@@ -13,7 +13,6 @@ if (window.top === window && location.origin === "https://valoridle.com.br") {
     ["Koda", "koda"], ["Naja", "naja"], ["Ellie", "ellie"], ["Zora", "zora"],
   ]);
   const names = [...artKeys.keys()];
-  const heroNames = new Map([...artKeys].map(([name, id]) => [id, name]));
   const figures = new Map();
   let checkedArt = false;
 
@@ -157,8 +156,8 @@ if (window.top === window && location.origin === "https://valoridle.com.br") {
   function automations(nick, key = null, value = null) {
     try {
       const result = contextBridge.executeInMainWorld({
-        func: (name, option, value, delay, lane, report) => window.__valorHubCampaign?.(name, option, value, delay, lane, report),
-        args: [nick, key, value, teamDelay, accountSlot, panelActive],
+        func: (name, option, value, delay, lane) => window.__valorHubCampaign?.(name, option, value, delay, lane),
+        args: [nick, key, value, teamDelay, accountSlot],
       });
       if (typeof result?.team === "boolean" && typeof result.farm === "boolean") {
         const vip = result.vip === true;
@@ -167,19 +166,7 @@ if (window.top === window && location.origin === "https://valoridle.com.br") {
         const rarities = vip ? keys(result.rarities) : [];
         const sale = { items: keys(result.sale?.items), heroes: keys(result.sale?.heroes) };
         const measuredXp = Number.isFinite(result.measuredXp) && result.measuredXp > 0 ? result.measuredXp : null;
-        const settings = { team: result.team, farm: result.farm, vip, chests: vip && result.chests === true, rarities, sale, measuredXp };
-        const report = result.reserves;
-        if (result.team && number(report?.total) && Array.isArray(report.rows)) {
-          const name = id => heroNames.get(id) || String(id).slice(0, 24);
-          const rows = report.rows.slice(0, 250).filter(row => row &&
-            [row.current, row.from, row.ref, row.limit].every(n => number(n)) &&
-            (row.level === null || number(row.level))).map(row => ({
-            hero: name(row.hero), holder: name(row.holder), current: row.current, from: row.from,
-            ref: row.ref, sameLevel: row.sameLevel === true, level: row.level, limit: row.limit,
-          }));
-          settings.reserves = { total: Math.min(250, report.total), rows };
-        }
-        return settings;
+        return { team: result.team, farm: result.farm, vip, chests: vip && result.chests === true, rarities, sale, measuredXp };
       }
     } catch { /* O jogo ainda está carregando. */ }
     return null;

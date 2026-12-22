@@ -382,6 +382,23 @@ function createCampaign(c) {
       const team = await equipPlan(state, groups[0].map(clone), cancelled);
       return { team: preset(await petsFor(state, team, false, cancelled), BOSS_SKILLS), stage };
     }
+    // A projeção só prioriza comparações. Recalcule equipamentos e teste
+    // o chefe e a onda anterior nos níveis reais antes de efetivar uma troca.
+    const picks = new Map();
+    if (projection?.boss === stage && projection.party === idKey(party)) {
+      const ready = projection.rows.filter(row => row.level != null)
+        .sort((a,b) => b.wins - a.wins || Number(b.sameLevel) - Number(a.sameLevel));
+      for (const row of ready) {
+        const next = state.heroes.find(h => h.id === row.id && h.a === row.a);
+        if (!next || next.ex || agent(next)?.pre || !agent(next) || next.lv < row.level ||
+            !validPair(next, row.skills) || party.some(h => h.id !== row.out && h.a === next.a)) continue;
+        const candidate = party.map(h => h.id === row.out ? next : h);
+        const key = idKey(candidate);
+        if (!groups.some(team => idKey(team) === key)) groups.push(candidate);
+        picks.set(key, row);
+        if (picks.size === 2) break;
+      }
+    }
     const options = new Map(), priority = new Set();
     const currentKey = signature(current);
     const add = (team, important = false) => {
@@ -398,6 +415,8 @@ function createCampaign(c) {
       const team = await petsFor(state, geared, false, cancelled);
       const base = preset(team, BOSS_SKILLS);
       add(base);
+      const pick = picks.get(idKey(team));
+      if (pick) add(base.map(h => h.id === pick.id ? { ...h, ab: pick.skills.slice() } : h));
       if (idKey(team) === idKey(party)) {
         equipped = team;
         add(team);
@@ -667,7 +686,7 @@ function createCampaign(c) {
     const boss = Math.floor(state.prog.max / 10) * 10 + 9;
     const key = JSON.stringify([keyOf(state), party.map(h => h.lv)]);
     if (projection?.key === key) return;
-    const report = { boss, key, party: idKey(party), rows: [], total: available.length };
+    const report = { boss, key, party: idKey(party), rows: [] };
     projection = report;
     const group = party.map(clone);
     const roster = available.map(clone);
@@ -752,8 +771,8 @@ function createCampaign(c) {
           if (beats(check, actual)) { level = lv; break; }
         }
         if (cancelled()) throw cancelledError;
-        report.rows.push({ hero: agent(hero).id, from: hero.lv, holder: agent(old).id, current: old.lv,
-          ref, sameLevel, level, limit });
+        report.rows.push({ id: hero.id, out: old.id, a: hero.a, skills: plan.team[index].ab.slice(),
+          level, sameLevel, wins: projected.wins - equal.wins });
       }
     }
     run().catch(error => {
@@ -1287,7 +1306,7 @@ function createCampaign(c) {
     }, delay);
   }
 
-  function sync(nick, key, value, delay = 0, slot = 0, showReport = true) {
+  function sync(nick, key, value, delay = 0, slot = 0) {
     if (Number.isInteger(slot) && slot >= 1 && slot <= 4) lane = slot;
     const next = nick && nick === c.nick() ? identity() : null;
     if (owner !== next) {
@@ -1340,12 +1359,6 @@ function createCampaign(c) {
       schedule();
     } else if (!timer && (recovery || flags.team || flags.farm || (flags.chests && vip))) schedule();
     const result = { ...flags, vip, chests: flags.chests && vip };
-    if (showReport && flags.team && projection) {
-      const { rows, total, boss } = projection;
-      const state = c.state();
-      if (Math.floor(state.prog.max / 10) * 10 + 9 === boss &&
-          state.party.slice().sort().join(",") === projection.party) result.reserves = { rows, total };
-    }
     if (flags.farm && measurement?.rate && Date.now() - measurement.at <= 30000) {
       result.measuredXp = measurement.rate;
     }
@@ -1355,7 +1368,7 @@ function createCampaign(c) {
     }
     return result;
   }
-  return { sync, tick };
+  return { sync, tick, get projections() { return projection?.rows; } };
 }
 
 // Painel estático da campanha. Usa as figuras que o jogo já carregou, sem
